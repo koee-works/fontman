@@ -20,8 +20,7 @@ Download the installer for your system from the
 | Linux | `.AppImage`, `.deb` or `.rpm` | The AppImage runs as it is: mark it executable and open it. |
 
 The installers aren't signed with a paid Windows or Apple certificate, which is why
-those warnings appear. The app's own updates are signed, and it only installs
-updates that match.
+those warnings appear.
 
 ## Getting started
 
@@ -49,7 +48,8 @@ Searching, filtering and sorting are all in the bar above the list.
 - **Filter** by status, traits, weight, width, number of styles, tags and file
   format. Each filter shows how many families match every choice before you pick
   it, so you never land on an empty list. Filters you've set show as chips you
-  can remove one by one.
+  can remove one by one. In a narrow window, the ones that don't fit move under
+  **More filters**, which shows a count when any of them are set.
 - **Sort** by name, number of styles, date modified, weight range, activation and more, and reverse the order
   with the button beside it. While you're searching, the best match comes first.
 
@@ -62,12 +62,37 @@ own typeface. Switch between a list and a grid with the buttons beside it.
 Click a family to open the inspector on the right. It shows the specimen and
 details, and has tabs for a waterfall of sizes, the OpenType features the font
 supports, and every character it contains. Variable fonts get a slider for each axis.
-
-The outlines panel (Ctrl+J, or ⌘+J on a Mac) draws the open font's glyphs from their outlines, with its metrics. It starts with the text in the list's sample bar, follows the axis sliders, and can expand to most of the window.
+The switch at the top shows whether the style is on and turns it on or off.
 
 ![The inspector showing an active font with its specimen and details](docs/screenshots/inspector.png)
 
 ![The waterfall tab, one line at every size from 72 down to 14](docs/screenshots/waterfall.png)
+
+## Panels
+
+The window has three panels around the list: the sidebar on the left, the inspector
+on the right, and the outlines panel along the bottom. Their buttons sit at the
+corners of the status bar. Each shows whether its panel is open, and an open panel
+gets a second button beside it that expands it or brings it back.
+
+![The sidebar, inspector and outlines panel open together](docs/screenshots/panels.png)
+
+- **Outlines and metrics** (Ctrl+J, or ⌘+J on a Mac) draws the open font's letters
+  from their actual outlines, on the font's own ascender, cap height, x-height,
+  baseline and descender. **Points** shows the points and handles that shape each
+  curve; click a letter for its spacing. It starts with your sample text and follows
+  the inspector's axis sliders.
+- **Expand** either panel for a closer look. The outlines panel rises to most of the
+  window, and the inspector widens, leaving a strip of the list in view. Escape or
+  the same button brings it back.
+
+![The outlines panel expanded, drawing R, a and g with their points and metrics](docs/screenshots/outlines.png)
+
+![The inspector widened over most of the window](docs/screenshots/inspector-wide.png)
+
+When a font can't be shown, every panel says why in the same words, such as **File
+moved or deleted** or **This file is damaged**, with **Rescan** and **Show in
+folder** to fix it.
 
 Other tools sit under **Tools** in the sidebar:
 
@@ -87,8 +112,9 @@ Other tools sit under **Tools** in the sidebar:
 - **Tags** label families however you like, such as Headlines, Body or Client work.
   Filter by them in the bar above the list.
 - **Drag and drop.** Drag a family onto a collection or tag in the sidebar.
-- **Select several** with the checkboxes, then use the bar that appears at the
-  bottom to activate, deactivate, collect or tag them together.
+- **Select several** with the checkbox under each on/off circle. It appears when you
+  point at a row, and on every row once something is selected. A bar at the bottom
+  then lets you activate, deactivate, collect or tag them together.
 
 ## Google Fonts
 
@@ -117,18 +143,19 @@ The command palette (Ctrl+Shift+P, or ⌘+Shift+P) runs any action by name.
 
 ![The same library in dark mode](docs/screenshots/dark.png)
 
-Font Manager comes with the One, Ayu and Gruvbox themes, and you can import any
-theme made for the [Zed](https://zed.dev) editor.
+Font Manager comes with the One, Ayu and Gruvbox themes. To add more, import a
+theme made for the Zed code editor: browse them at
+[zed.dev/extensions](https://zed.dev/extensions?filter=themes) and download the
+theme's `.json` file.
 
 ![The settings window](docs/screenshots/settings.png)
 
 ## Updates
 
-Font Manager checks for a new version when it starts and shows **Update to x.y.z**
-in the status bar. Settings → About has **Update and restart**, which downloads and
-installs it. Nothing installs until you choose it, and you can turn the check off.
-On Linux, `.deb` and `.rpm` installs can't replace themselves, so get those from the
-releases page.
+To update, install the new version from the
+[releases page](https://github.com/koee-works/fontman/releases) over the old one.
+In-app updates (**Update and restart** in Settings → About) are built in and will
+start working once releases are signed for them.
 
 Updating keeps everything: your folders, collections, tags, which fonts are on, your
 Google key, your theme and your settings. You can also install a newer version over
@@ -142,6 +169,9 @@ leaves it in place unless you choose to remove app data.
 
 **Does it change my font files?** No. It reads them and records what it finds in its
 own index.
+
+**A font says "File moved or deleted".** Its file isn't where Font Manager last saw
+it. Choose **Rescan** to look again, or **Show in folder** to see where it was.
 
 **Why can't I switch off some fonts?** The ones with a lock are installed by your
 operating system. Only fonts in folders you added can be switched off.
