@@ -5,8 +5,8 @@ fn main() {
     let path = args.next().expect("font path");
     let text = args.next().unwrap_or_else(|| "Hg".into());
     let data = std::fs::read(&path).unwrap();
-    let face = ttf_parser::Face::parse(&data, 0).unwrap();
-    let o = font_core::outline::outlines_of(&face, &text);
+    let mut face = ttf_parser::Face::parse(&data, 0).unwrap();
+    let o = font_core::outline::outlines_of(&mut face, &text, &[]);
     println!("{:?}", o.metrics);
     for g in o.glyphs {
         println!("{} {:?} adv {} lsb {} bbox {:?} on {} off {}", g.ch, g.name, g.advance, g.lsb, g.bbox, g.on_curve.len(), g.off_curve.len());

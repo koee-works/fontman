@@ -10,6 +10,7 @@
   import TagManager from './TagManager.svelte';
   import { theme, type Appearance, type ThemePreference } from './theme.svelte';
   import { motion, type Motion } from './motion.svelte';
+  import { density, type Density } from './density.svelte';
   import { fuzzy } from './palette';
   import SearchField from './ui/SearchField.svelte';
   import Select from './ui/Select.svelte';
@@ -155,8 +156,9 @@
     { page: 'appearance', id: 'set-mode', title: 'Mode', words: 'theme light dark system appearance' },
     { page: 'appearance', id: 'set-light-theme', title: 'Light theme', words: 'colours colors zed one ayu gruvbox' },
     { page: 'appearance', id: 'set-dark-theme', title: 'Dark theme', words: 'colours colors zed one ayu gruvbox' },
+    { page: 'appearance', id: 'set-density', title: 'Density', words: 'spacing compact condensed regular comfortable roomy padding size' },
     { page: 'appearance', id: 'set-motion', title: 'Motion', words: 'animation animations speed snappy graceful none reduce reduced transitions' },
-    { page: 'appearance', id: 'set-import-theme', title: 'Import a Zed theme', words: 'theme file json' },
+    { page: 'appearance', id: 'set-import-theme', title: 'Imported themes', words: 'import theme file json zed colours colors add more' },
     { page: 'library', id: 'set-watch', title: 'Watch folders for changes', words: 'rescan automatic notify' },
     { page: 'google', id: 'set-api-key', title: 'Google Fonts API key', words: 'key google cloud' },
     { page: 'google', id: 'set-downloads', title: 'Download folder', words: 'google fonts downloads' },
@@ -281,6 +283,25 @@
           To keep text readable, some colours of this theme were adjusted: {theme.adjusted.join(', ')}.
         </p>
       {/if}
+      <div class="setting" id="set-density" class:flash={flash === 'set-density'}>
+        <div class="text">
+          <p class="label">Density</p>
+          <p class="help">
+            How much space the interface uses around controls, lists and panels. Font previews keep
+            their size.
+          </p>
+        </div>
+        <Segmented
+          label="Density"
+          items={[
+            { value: 'condensed', label: 'Condensed' },
+            { value: 'regular', label: 'Regular' },
+            { value: 'comfortable', label: 'Comfortable' },
+          ]}
+          value={density.current}
+          onValueChange={(v) => density.set(v as Density)}
+        />
+      </div>
       <div class="setting" id="set-motion" class:flash={flash === 'set-motion'}>
         <div class="text">
           <p class="label">Motion</p>
@@ -303,10 +324,12 @@
       </div>
       <div class="setting" id="set-import-theme" class:flash={flash === 'set-import-theme'}>
         <div class="text">
-          <p class="label">Zed themes</p>
+          <p class="label">Imported themes</p>
           <p class="help">
-            Use any theme made for the Zed editor: get its <code>.json</code> file, then import it. One,
-            Ayu and Gruvbox come with the app.
+            Add more colour themes from a theme file. Font Manager reads themes made for the Zed code
+            editor: browse them at <a href="https://zed.dev/extensions?filter=themes" onclick={open("https://zed.dev/extensions?filter=themes")}>zed.dev/extensions</a>,
+            open a theme's source, download its <code>.json</code> file, then import it here. One, Ayu
+            and Gruvbox come with the app.
           </p>
         </div>
         <Button size="sm" icon="import-file" onclick={importTheme}>Import theme…</Button>

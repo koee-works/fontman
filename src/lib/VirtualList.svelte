@@ -20,6 +20,12 @@
     resetScroll?: unknown;
     /** Changing this discards measured heights (e.g. preview size changed). */
     resetMeasure?: unknown;
+    /**
+     * Key of a row to keep fully in view, such as the selected one. The list
+     * scrolls just enough when this changes or the list's height does (a
+     * bottom panel opening), and never in answer to the person's own scrolling.
+     */
+    reveal?: string | null;
     /** Pixels rendered beyond each edge, so fast scrolling doesn't show gaps. */
     overscan?: number;
     label?: string;
@@ -32,6 +38,7 @@
     row,
     resetScroll,
     resetMeasure,
+    reveal = null,
     overscan = 800,
     label,
   }: Props = $props();
@@ -76,6 +83,27 @@
   $effect(() => {
     resetMeasure;
     untrack(() => (measured = new Map()));
+  });
+
+  $effect(() => {
+    const k = reveal;
+    const h = height;
+    if (!k || !h) return;
+    untrack(() => {
+      if (!viewport) return;
+      const i = items.findIndex((it) => key(it) === k);
+      if (i < 0) return;
+      const top = offsets[i]!;
+      const bottom = offsets[i + 1]!;
+      const view = viewport.scrollTop;
+      let next = view;
+      if (bottom - top >= h || top < view) next = top;
+      else if (bottom > view + h) next = bottom - h;
+      if (next !== view) {
+        viewport.scrollTop = next;
+        scrollTop = viewport.scrollTop;
+      }
+    });
   });
 
   // Measurements arrive from a ResizeObserver; apply them in one batch per

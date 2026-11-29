@@ -17,6 +17,7 @@
   import { fileStem, toCss, toJson, type FaceInfo } from './export';
   import { parsePairing, RATIOS, STYLES, sizeFor, type Role, type StyleKey } from './model';
   import Page from './Page.svelte';
+  import { changedAxes, describeAxes } from '../axes.svelte';
   import { locatePairing, viewer } from './state.svelte';
 
   interface Props {
@@ -386,6 +387,12 @@
               onValueChange={(id) => s[role] && viewer.setFont(role, { family: s[role]!.family, faceId: id })}
             />
           {/if}
+          {#if changedAxes(s[role]?.faceId).length}
+            <!-- The page shows the default instance; say so when the inspector differs. -->
+            <span class="instance">
+              Default instance; the inspector is set to {describeAxes(changedAxes(s[role]?.faceId))}
+            </span>
+          {/if}
         </div>
       {/each}
     </section>
@@ -717,5 +724,10 @@
     .panel {
       width: 280px;
     }
+  }
+  .instance {
+    flex-basis: 100%;
+    color: var(--muted);
+    font-size: var(--text-1);
   }
 </style>

@@ -193,7 +193,7 @@
   }
   .cell {
     position: absolute;
-    height: 52px;
+    height: var(--bar);
     display: grid;
     place-items: center;
     font-size: 24px;

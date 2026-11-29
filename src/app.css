@@ -68,7 +68,7 @@
   --s-2: 8px;
   --s-3: 12px;
   --s-4: 16px;
-  --s-5: 20px;
+  --s-5: 24px;
   --s-6: 24px;
   --s-7: 32px;
   --s-8: 48px;
@@ -81,7 +81,15 @@
 
   /* Control heights */
   --control-sm: 24px;
-  --control: 30px;
+  --control: 32px;
+
+  /* Layout heights. These and the space scale above are the Regular density;
+     lib/density.svelte.ts sets them on <html> from the Density setting. */
+  --bar: 48px;           /* toolbars along the top of a view */
+  --panel-head: 40px;    /* panel headers */
+  --nav-row: 32px;       /* sidebar rows */
+  --filter-bar: 40px;    /* the filter and sort row */
+  --status: 28px;        /* status bar */
 
   /* Motion: only in response to the user */
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
@@ -227,12 +235,17 @@ input[type="text"], input[type="search"], input[type="password"] {
   color: transparent !important;
   position: relative;
 }
+/* The plain fallback, where a panel has no room for the full message
+   (grid cards, style rows): one line, cut short rather than wrapped. */
 [data-state="error"]::after {
-  content: "This face could not be loaded for preview.";
+  content: "Can't preview this font";
   position: absolute;
   inset: 0;
-  display: flex;
-  align-items: center;
+  display: block;
+  align-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font: var(--text-2) var(--ui);
   color: var(--red);
 }

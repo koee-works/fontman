@@ -57,8 +57,8 @@
   :global(.fm-active-toggle) {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: var(--control-sm);
+    height: var(--control-sm);
     flex: none;
     border-radius: var(--r-full);
     color: var(--muted);
@@ -78,8 +78,8 @@
   :global(.fm-active-lock) {
     display: inline-grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: var(--control-sm);
+    height: var(--control-sm);
     flex: none;
     color: var(--muted);
   }

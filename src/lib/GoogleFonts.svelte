@@ -34,6 +34,7 @@
   import Segmented from './ui/Segmented.svelte';
   import Slider from './ui/Slider.svelte';
   import Waterfall from './Waterfall.svelte';
+  import SampleField from './ui/SampleField.svelte';
 
   type Layout = 'list' | 'grid';
 
@@ -293,7 +294,7 @@
 <div class="google">
   {#if !keySaved}
     <div class="empty">
-      <span class="empty-icon"><Icon name="globe" size={20} /></span>
+      <span class="empty-icon"><Icon name="globe" size={24} /></span>
       <h2>Connect Google Fonts</h2>
       <p>
         Browse more than a thousand open-source families and download any of them into your
@@ -318,15 +319,7 @@
     </div>
 
     <div class="tester">
-      <label class="sample">
-        <span class="visually-hidden">Sample text</span>
-        <input
-          type="text"
-          placeholder="Type to preview. Empty shows each family's name."
-          bind:value={sample}
-          spellcheck="false"
-        />
-      </label>
+      <SampleField bind:value={sample} />
       <Segmented
         label="Layout"
         iconOnly
@@ -488,7 +481,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-3);
-    height: 52px;
+    height: var(--bar);
     padding: 0 var(--s-4) 0 var(--s-5);
     border-bottom: 1px solid var(--faint);
   }
@@ -507,24 +500,9 @@
     display: flex;
     align-items: center;
     gap: var(--s-5);
-    height: 52px;
+    height: var(--bar);
     padding: 0 var(--s-5);
     border-bottom: 1px solid var(--faint);
-  }
-  .sample {
-    flex: 1;
-    min-width: 0;
-  }
-  .sample input {
-    width: 100%;
-    border: 0;
-    background: none;
-    font-size: var(--text-3);
-    padding: var(--s-1) 0;
-    outline-offset: 4px;
-  }
-  .sample input::placeholder {
-    color: var(--muted);
   }
   .size {
     display: flex;
@@ -556,8 +534,8 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 22px;
-    height: 22px;
+    width: var(--control-sm);
+    height: var(--control-sm);
     border-radius: var(--r-1);
     color: var(--muted);
   }
@@ -609,7 +587,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--s-4);
-    padding: 0 var(--s-5) var(--s-5) calc(var(--s-3) + 22px + var(--s-3));
+    padding: 0 var(--s-5) var(--s-5) calc(var(--s-3) + var(--control-sm) + var(--s-3));
   }
   .alphabet {
     margin: 0;
@@ -686,15 +664,11 @@
     max-width: 52ch;
     color: var(--muted);
   }
+  /* A plain monochrome icon: blue means "active" here, so it isn't used to decorate. */
   .empty-icon {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: var(--s-4);
-    border-radius: var(--r-full);
-    background: var(--cyan-soft);
-    color: var(--cyan);
+    display: block;
+    margin-bottom: var(--s-3);
+    color: var(--muted);
   }
   .empty h2 {
     color: var(--ink);

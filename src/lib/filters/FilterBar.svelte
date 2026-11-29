@@ -1,5 +1,6 @@
 <script lang="ts" generics="T">
   import { Popover } from 'bits-ui';
+  import { tick } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import RangePanel from './RangePanel.svelte';
   import SetPanel from './SetPanel.svelte';
@@ -40,12 +41,63 @@
   const set = (id: string, v: FacetValue | undefined) => query.setFilters({ ...query.filters, [id]: v });
   const active = $derived(activeCount(facets, query.filters));
   const word = (n: number) => (n === 1 ? noun[0] : noun[1]);
+
+  // One row, always: chips that don't fit go behind "More filters". Widths
+  // come from a hidden copy of the row, measured again when a filter changes
+  // (a set chip is wider), and compared with the room the row has.
+  let room = $state(0);
+  let measureEl = $state<HTMLDivElement>();
+  let widths = $state.raw<number[]>([]);
+  $effect(() => {
+    void JSON.stringify(query.filters);
+    void facets.length;
+    tick().then(() => {
+      if (measureEl) widths = [...measureEl.children].map((c) => (c as HTMLElement).offsetWidth);
+    });
+  });
+  const GAP = 4;
+  const LEAD = 22 + GAP;
+  const MORE = 140;
+  const CLEAR_ALL = 84;
+  const fit = $derived.by(() => {
+    if (!room || widths.length !== facets.length) return facets.length;
+    const base = LEAD + (active > 1 ? CLEAR_ALL : 0);
+    const all = widths.reduce((a, w) => a + w + GAP, 0);
+    if (base + all <= room) return facets.length;
+    let used = base + MORE;
+    let n = 0;
+    for (const w of widths) {
+      if (used + w + GAP > room) break;
+      used += w + GAP;
+      n++;
+    }
+    return n;
+  });
+  const visible = $derived(facets.slice(0, fit));
+  const hidden = $derived(facets.slice(fit));
+  const hiddenActive = $derived(hidden.filter((f) => isFacetActive(f, query.filters[f.id])).length);
 </script>
 
 <div class="bar" role="toolbar" aria-label="Filters and sorting">
-  <div class="chips">
-    <span class="lead" aria-hidden="true"><Icon name="filter" size={14} /></span>
+  <!-- A hidden copy of every chip, for measuring. -->
+  <div class="measure" aria-hidden="true" bind:this={measureEl}>
     {#each facets as facet (facet.id)}
+      {@const v = query.filters[facet.id]}
+      {@const on = isFacetActive(facet, v)}
+      <span class="chip-wrap" class:on>
+        <span class="fm-filter-chip">
+          <Icon name={facet.icon} size={14} /><span>{facet.label}</span>
+          {#if on}<span class="value">{describeFacet(facet, v)}</span>{/if}
+          <Icon name="chevron-down" size={12} />
+        </span>
+        {#if on}<span class="clear"></span>{/if}
+      </span>
+    {/each}
+  </div>
+
+  <div class="chips" bind:clientWidth={room}>
+    <span class="lead" aria-hidden="true"><Icon name="filter" size={14} /></span>
+    {#each visible as facet (facet.id)}
       {@const v = query.filters[facet.id]}
       {@const on = isFacetActive(facet, v)}
       <span class="chip-wrap" class:on>
@@ -92,6 +144,54 @@
         {/if}
       </span>
     {/each}
+    {#if hidden.length}
+      <Popover.Root>
+        <Popover.Trigger
+          class="fm-filter-chip"
+          data-active={hiddenActive ? '' : undefined}
+          aria-label={hiddenActive
+            ? `More filters, ${hiddenActive} set`
+            : `More filters: ${hidden.map((f) => f.label.toLowerCase()).join(', ')}`}
+        >
+          <span>More filters</span>
+          {#if hiddenActive}<span class="more-count">{hiddenActive}</span>{/if}
+          <Icon name="chevron-down" size={12} />
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content class="fm-menu fm-filter-pop fm-more-pop" sideOffset={4} align="start">
+            {#each hidden as facet (facet.id)}
+              {@const v = query.filters[facet.id]}
+              <section class="more-section">
+                <div class="more-head">
+                  <Icon name={facet.icon} size={14} />
+                  <span>{facet.label}</span>
+                  {#if isFacetActive(facet, v)}
+                    <button type="button" class="more-clear" onclick={() => set(facet.id, undefined)}>
+                      Clear
+                    </button>
+                  {/if}
+                </div>
+                {#if facet.kind === 'set'}
+                  <SetPanel
+                    {facet}
+                    options={facetOptions(items, facets, query.filters, facet)}
+                    value={v}
+                    onChange={(x) => set(facet.id, x)}
+                  />
+                {:else}
+                  <RangePanel
+                    {facet}
+                    pool={applyFacets(items, facets, query.filters, facet.id)}
+                    value={v}
+                    onChange={(x) => set(facet.id, x)}
+                  />
+                {/if}
+              </section>
+            {/each}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    {/if}
     {#if active > 1}
       <button type="button" class="clear-all" onclick={() => query.clear()}>Clear all</button>
     {/if}
@@ -112,19 +212,80 @@
 <style>
   .bar {
     display: flex;
-    align-items: flex-start;
-    gap: var(--s-3);
-    padding: var(--s-2) var(--s-4) var(--s-2) var(--s-5);
+    /* In a narrow list the count and sort drop to their own row, so the chips
+       keep the full width and flow in rows instead of one to a line. */
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-3);
+    min-height: var(--filter-bar);
+    box-sizing: border-box;
+    padding: var(--s-1) var(--s-4) var(--s-1) var(--s-5);
     border-bottom: 1px solid var(--faint);
     background: var(--sheet);
   }
+  .bar {
+    position: relative;
+  }
   .chips {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: var(--s-1);
-    flex: 1;
+    gap: 4px;
+    flex: 1 1 240px;
     min-width: 0;
+    overflow: hidden;
+  }
+  .measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    gap: 4px;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .chip-wrap {
+    flex: none;
+  }
+  .more-count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--r-full);
+    background: var(--cyan-solid);
+    color: var(--cyan-on);
+    font-size: var(--text-1);
+    font-weight: 500;
+  }
+  :global(.fm-more-pop) {
+    max-height: min(70vh, 560px);
+    overflow-y: auto;
+    width: 300px;
+  }
+  .more-section + .more-section {
+    margin-top: var(--s-2);
+    padding-top: var(--s-2);
+    border-top: 1px solid var(--faint);
+  }
+  .more-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: var(--s-1) var(--s-2);
+    color: var(--muted);
+    font-size: var(--text-1);
+    font-weight: 500;
+  }
+  .more-clear {
+    margin-left: auto;
+    color: var(--cyan);
+    font-size: var(--text-1);
+  }
+  .more-clear:hover {
+    text-decoration: underline;
   }
   .lead {
     display: grid;
@@ -139,6 +300,7 @@
     align-items: center;
     gap: var(--s-3);
     flex: none;
+    margin-left: auto;
   }
   .count {
     color: var(--muted);
@@ -200,7 +362,7 @@
   .clear {
     display: grid;
     place-items: center;
-    width: 22px;
+    width: var(--control-sm);
     height: var(--control-sm);
     border: 1px solid var(--cyan-solid);
     border-left: 0;

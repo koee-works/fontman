@@ -62,15 +62,33 @@ pub struct Outlines {
 }
 
 /// Outlines of the first `MAX_GLYPHS` characters of `text`, and the face's
-/// metrics, read from its file.
-pub fn outlines(face: &FaceRecord, text: &str) -> Result<Outlines, PreviewError> {
+/// metrics, read from its file. `axes` are variation settings as (tag, value)
+/// pairs; axes not listed stay at their defaults.
+pub fn outlines(
+    face: &FaceRecord,
+    text: &str,
+    axes: &[(String, f32)],
+) -> Result<Outlines, PreviewError> {
     let data = std::fs::read(&face.file_path)?;
-    let parsed =
+    let mut parsed =
         ttf_parser::Face::parse(&data, face.face_index).map_err(|_| PreviewError::Unsupported)?;
-    Ok(outlines_of(&parsed, text))
+    Ok(outlines_of(&mut parsed, text, axes))
 }
 
-pub fn outlines_of(face: &ttf_parser::Face, text: &str) -> Outlines {
+pub fn outlines_of(face: &mut ttf_parser::Face, text: &str, axes: &[(String, f32)]) -> Outlines {
+    // Start every axis at its default, so settings from an earlier call on the
+    // same face don't carry over.
+    let defaults: Vec<_> = face.variation_axes().into_iter().map(|a| (a.tag, a.def_value)).collect();
+    for (tag, value) in defaults {
+        face.set_variation(tag, value);
+    }
+    for (tag, value) in axes {
+        // Tags are four bytes; anything else can't name an axis.
+        if let Ok(bytes) = <[u8; 4]>::try_from(tag.as_bytes()) {
+            // Fonts without this axis ignore it.
+            face.set_variation(ttf_parser::Tag::from_bytes(&bytes), *value);
+        }
+    }
     let glyphs = text.chars().take(MAX_GLYPHS).map(|ch| glyph(face, ch)).collect();
     Outlines { metrics: metrics(face), glyphs }
 }
@@ -218,5 +236,19 @@ mod tests {
         assert_eq!(n(1.004), "1");
         assert_eq!(n(-0.25), "-0.25");
         assert_eq!(n(2.5), "2.5");
+    }
+
+    /// Axis positions reach the outlines: a heavier weight draws different
+    /// curves. Uses a system variable font when there is one.
+    #[test]
+    fn axis_settings_change_the_outlines() {
+        let path = "/usr/share/fonts/truetype/google-fonts/ofl/roboto/Roboto[wdth,wght].ttf";
+        let Ok(data) = std::fs::read(path) else { return };
+        let mut face = ttf_parser::Face::parse(&data, 0).unwrap();
+        let default = outlines_of(&mut face, "H", &[]);
+        let heavy = outlines_of(&mut face, "H", &[("wght".into(), 900.0)]);
+        let unknown = outlines_of(&mut face, "H", &[("zzzz".into(), 900.0), ("bad".into(), 1.0)]);
+        assert_ne!(default.glyphs[0].d, heavy.glyphs[0].d);
+        assert_eq!(default.glyphs[0].d, unknown.glyphs[0].d);
     }
 }

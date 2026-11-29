@@ -156,7 +156,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    height: 22px;
+    height: var(--control-sm);
     padding: 0 2px 0 var(--s-2);
     border-radius: var(--r-full);
     background: var(--hover);
@@ -166,8 +166,8 @@
   .remove {
     display: grid;
     place-items: center;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border-radius: var(--r-full);
     color: var(--muted);
   }
@@ -179,7 +179,7 @@
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    height: 22px;
+    height: var(--control-sm);
     padding: 0 var(--s-2);
     border: 1px dashed var(--line);
     border-radius: var(--r-full);

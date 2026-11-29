@@ -26,12 +26,14 @@
   import Segmented from './lib/ui/Segmented.svelte';
   import Inspector from './lib/Inspector.svelte';
   import VirtualList from './lib/VirtualList.svelte';
+  import SampleField from './lib/ui/SampleField.svelte';
+  import { clearIssues, issueActions } from './lib/face-health.svelte';
   import Settings, { type SettingsPage } from './lib/Settings.svelte';
   import { updates } from './lib/updates.svelte';
   import SettingsWindow from './lib/SettingsWindow.svelte';
   import GoogleFonts from './lib/GoogleFonts.svelte';
   import { liveStatus, mark, painted, perfEnabled } from './lib/perf';
-  import { loadStats, setFaceSizes } from './lib/fonts';
+  import { forgetFailed, loadStats, setFaceSizes } from './lib/fonts';
   import Button from './lib/ui/Button.svelte';
   import Callout from './lib/ui/Callout.svelte';
   import ConfirmDialog from './lib/ui/ConfirmDialog.svelte';
@@ -42,6 +44,7 @@
   import FamilyContextMenu from './lib/FamilyContextMenu.svelte';
   import OutlinePanel from './lib/OutlinePanel.svelte';
   import { drawer, motion } from './lib/motion.svelte';
+  import { density } from './lib/density.svelte';
   import { compare } from './lib/compare-state.svelte';
   import { onDrop, type DragPayload } from './lib/drag';
   import TagMenu from './lib/ui/TagMenu.svelte';
@@ -139,6 +142,16 @@
   };
   let outlineOpen = $state(stored('outline-open') === 'open');
   let outlineHeight = $state(Number(stored('outline-height')) || 300);
+  /**
+   * Expanded, the panel rises to most of the window, as the inspector widens,
+   * and a strip of the list stays in view above it. Not remembered.
+   */
+  let outlineWide = $state(false);
+  let windowHeight = $state(typeof window === 'undefined' ? 800 : window.innerHeight);
+  const OUTLINE_STRIP = 120;
+  const outlinePanelHeight = $derived(
+    outlineWide ? Math.max(200, windowHeight - density.tokens.status - OUTLINE_STRIP) : outlineHeight,
+  );
   function setOutlineOpen(open: boolean) {
     outlineOpen = open;
     try {
@@ -232,6 +245,13 @@
       rows.push({ key: families[0]!.name, families, last: i + columns >= shown.length });
     }
     return rows;
+  });
+  /** The grid row holding the open family, kept in view like the list's. */
+  const gridRevealKey = $derived.by(() => {
+    const name = detailFamily?.name;
+    if (!name) return null;
+    const row = gridRows.find((r) => r.families.some((f) => f.name === name));
+    return row ? `${columns}:${row.key}` : null;
   });
   /** Card height, matching FamilyCard: borders, padding, two specimen lines, footer. */
   const estimateGridRow = () => GRID_GAP + 2 + 28 + size * 2.4 + 1 + 24 + 36;
@@ -490,13 +510,20 @@
   }
 
   const libraryRoots = $derived(status?.roots.filter((r) => !r.installed) ?? []);
+  const missingRoots = $derived(libraryRoots.filter((r) => !r.exists));
+  /** "Fonts", "Fonts and Work", "Fonts, Work and 2 more": the folders, for messages. */
+  const rootNames = $derived.by(() => {
+    const n = libraryRoots.map((r) => folderName(r.path));
+    if (n.length <= 2) return n.join(' and ');
+    return `${n[0]}, ${n[1]} and ${n.length - 2} more`;
+  });
   const systemRoots = $derived(status?.roots.filter((r) => r.installed && r.exists) ?? []);
 
   const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
   /** Collapsed row height, matching FamilyRow's layout. Expanded rows are measured. */
   const estimateRow = (f: FamilySummary) =>
-    65 + size * 1.2 + (expanded.has(f.name) ? 8 + f.faces.length * (Math.min(size, 28) * 1.25 + 17) : 0);
+    65 * density.tokens.scale + size * 1.2 + (expanded.has(f.name) ? 8 + f.faces.length * Math.max(46, Math.min(size, 28) * 1.25 + 17) : 0);
 
   async function refresh() {
     const t0 = performance.now();
@@ -525,6 +552,14 @@
    * Scan the whole library (incremental) or one folder (re-reads every file in
    * it). Only reloads the family list if the scan actually changed something.
    */
+  // The font-problem message's Rescan: the folder the file was in, when it's
+  // inside the library, else everything. Afterwards every panel tries again.
+  issueActions.rescan = async (folder) => {
+    const roots = status?.roots.map((r) => r.path) ?? [];
+    const inside = folder && roots.some((r) => folder === r || folder.startsWith(r.replace(/[\\/]$/, '') + '/') || folder.startsWith(r.replace(/[\\/]$/, '') + '\\'));
+    await scan(inside ? folder : undefined);
+  };
+
   async function scan(folder?: string): Promise<ScanSummary | null> {
     if (scanning !== null) return null;
     scanning = folder ?? '';
@@ -546,6 +581,10 @@
     } finally {
       scanning = null;
       progress = null;
+      // A rescan is what usually fixes a font that couldn't be shown: forget
+      // the old answers so every panel tries again.
+      clearIssues();
+      forgetFailed();
     }
   }
 
@@ -1081,6 +1120,7 @@
     add({ id: 'view.sidebar', group: 'View', title: railOpen ? 'Hide sidebar' : 'Show sidebar', shortcut: keys('B'), run: () => setRail(!railOpen) });
     add({ id: 'view.search', group: 'View', title: 'Search families', shortcut: keys('F'), run: () => { view = 'library'; setRail(true); queueMicrotask(() => searchInput?.focus()); } });
     add({ id: 'view.outlines', group: 'View', title: outlineOpen ? 'Hide outlines & metrics' : 'Show outlines & metrics', shortcut: keys('J'), keywords: 'glyph curves points baseline x-height cap height bezier', run: () => setOutlineOpen(!outlineOpen) });
+    add(outlineOpen && { id: 'view.outlines-expand', group: 'View', title: outlineWide ? 'Restore outlines panel height' : 'Expand outlines & metrics', run: () => (outlineWide = !outlineWide) });
     add({ id: 'view.inspector', group: 'View', title: inspectorShown ? 'Hide inspector' : 'Show inspector', shortcut: keys('B', false, true), run: toggleInspector });
     add(inspectorShown && { id: 'view.inspector-wide', group: 'View', title: wide ? 'Restore inspector width' : 'Expand inspector', run: () => (wide = !wide) });
     add({ id: 'app.settings', group: 'App', title: 'Open settings', keywords: 'preferences', shortcut: keys(','), run: () => (settingsOpen = true) });
@@ -1143,7 +1183,10 @@
             if (theme.preference !== 'system') theme.set(a);
           },
         });
-    add({ id: 'theme.import', group: 'Theme', title: 'Import a Zed theme…', run: () => theme.importFile() });
+    add({ id: 'theme.import', group: 'Theme', title: 'Import a theme…', keywords: 'zed json colours colors', run: () => theme.importFile() });
+    add({ id: 'density.condensed', group: 'Density', title: 'Use condensed spacing', keywords: 'density compact tight small', run: () => density.set('condensed') });
+    add({ id: 'density.regular', group: 'Density', title: 'Use regular spacing', keywords: 'density default normal', run: () => density.set('regular') });
+    add({ id: 'density.comfortable', group: 'Density', title: 'Use comfortable spacing', keywords: 'density roomy spacious large', run: () => density.set('comfortable') });
     add({ id: 'motion.none', group: 'Motion', title: 'Turn off animation', keywords: 'motion none reduce', run: () => motion.set('none') });
     add({ id: 'motion.snappy', group: 'Motion', title: 'Use snappy animation', keywords: 'motion quick fast', run: () => motion.set('snappy') });
     add({ id: 'motion.graceful', group: 'Motion', title: 'Use graceful animation', keywords: 'motion slow smooth', run: () => motion.set('graceful') });
@@ -1217,7 +1260,8 @@
       );
       if (layerOpen) return;
       // Step back one level at a time: widened, then open, then closed.
-      if (wide) wide = false;
+      if (outlineWide) outlineWide = false;
+      else if (wide) wide = false;
       else if (detail) detail = null;
       else clearSelection();
     }
@@ -1286,7 +1330,7 @@
   ];
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} bind:innerHeight={windowHeight} />
 
 <Tooltip.Provider delayDuration={500}>
 <div
@@ -1295,6 +1339,7 @@
   class:wide={inspectorShown && wide}
   class:no-rail={!railOpen}
   class:has-outline={outlineOpen}
+  class:outline-wide={outlineOpen && outlineWide}
   style:--center-narrow="{narrow}px"
 >
   {#if railOpen}
@@ -1562,15 +1607,7 @@
       />
     {:else}
       <div class="tester">
-        <label class="sample">
-          <span class="visually-hidden">Sample text</span>
-          <input
-            type="text"
-            placeholder="Type to preview. Empty shows each family's name."
-            bind:value={sample}
-            spellcheck="false"
-          />
-        </label>
+        <SampleField bind:value={sample} />
         <Segmented
           label="Layout"
           iconOnly
@@ -1742,7 +1779,8 @@
                 key={(f) => f.name}
                 estimate={estimateRow}
                 resetScroll={`${filter}|${query}|list|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
-                resetMeasure={size}
+                resetMeasure={`${size}|${density.current}`}
+                reveal={detailFamily?.name ?? null}
                 label="Font families"
               >
                 {#snippet row(family)}
@@ -1772,7 +1810,8 @@
                 key={(r) => `${columns}:${r.key}`}
                 estimate={estimateGridRow}
                 resetScroll={`${filter}|${query}|grid|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
-                resetMeasure={`${size}|${columns}`}
+                resetMeasure={`${size}|${columns}|${density.current}`}
+                reveal={gridRevealKey}
                 label="Font families"
               >
                 {#snippet row(r)}
@@ -1809,17 +1848,17 @@
           {#if !loaded || (scanning !== null && families.length === 0)}
             <p>Indexing your fonts. Large libraries take a few seconds the first time.</p>
           {:else if filter === 'library' && libraryRoots.length === 0}
-            <span class="empty-icon"><Icon name="library" size={20} /></span>
+            <span class="empty-icon"><Icon name="library" size={24} /></span>
             <h2>Your library is empty</h2>
             <p>Add a folder of fonts to switch them on and off from here.</p>
             <Button variant="solid" tone="accent" icon="folder-plus" onclick={addFolder}>Add folder…</Button>
           {:else if filter === 'tag' && currentTag && !query}
-            <span class="empty-icon"><Icon name="tag" size={20} /></span>
+            <span class="empty-icon"><Icon name="tag" size={24} /></span>
             <h2>No families tagged {currentTag.name}</h2>
             <p>Add the tag from a family's inspector, or drag a family onto the tag in the sidebar.</p>
             <Button variant="ghost" onclick={() => (filter = 'all')}>Browse all fonts</Button>
           {:else if filter === 'collection' && currentCollection && !query}
-            <span class="empty-icon"><Icon name="bookmark" size={20} /></span>
+            <span class="empty-icon"><Icon name="bookmark" size={24} /></span>
             <h2>Nothing in {currentCollection.name} yet</h2>
             <p>
               Drag a family onto the collection in the sidebar, use the bookmark button on its row,
@@ -1833,11 +1872,30 @@
               {searched.length === 1 ? 'it' : 'all of them'}.
             </p>
             <Button variant="ghost" onclick={() => libQuery.clear()}>Clear filters</Button>
+          {:else if (filter === 'library' || filter === 'all') && !query && libraryRoots.length > 0}
+            <!-- Folders added, but nothing in them the app can use. -->
+            <span class="empty-icon"><Icon name="folder" size={24} /></span>
+            <h2>No fonts found in {rootNames}</h2>
+            {#if missingRoots.length}
+              <p>
+                {missingRoots.map((r) => folderName(r.path)).join(', ')}
+                can't be found. Check that the drive is connected.
+              </p>
+            {/if}
+            <p>
+              Font Manager looks for .ttf, .otf, .ttc and .otc files in
+              {libraryRoots.length === 1 ? 'this folder and the folders' : 'these folders and the folders'}
+              inside them.
+            </p>
+            <div class="empty-actions">
+              <Button variant="solid" tone="accent" icon="folder-plus" onclick={addFolder}>Add another folder…</Button>
+              <Button variant="ghost" icon="refresh" disabled={scanning !== null} onclick={() => scan()}>Rescan</Button>
+            </div>
           {:else if query}
             <p>No family matches “{query}”.</p>
             <Button variant="ghost" onclick={() => (query = '')}>Clear search</Button>
           {:else if filter === 'active'}
-            <span class="empty-icon"><Icon name="active" size={20} /></span>
+            <span class="empty-icon"><Icon name="active" size={24} /></span>
             <h2>Nothing active yet</h2>
             <p>Switch a family on with the circle beside its name in My library.</p>
           {:else}
@@ -1861,6 +1919,8 @@
       onCompare={compareOpen}
       onToggle={(active) => detail && setActive([detail.faceId], active)}
       onClose={() => (detail = null)}
+      {wide}
+      onToggleWide={() => (wide = !wide)}
       {collections}
       onCollection={(c, member) =>
         detail && setMembership(c, [detail.faceId], member, `${detail.family} ${detail.subfamily}`)}
@@ -1880,7 +1940,10 @@
       faceId={outlineFace?.id ?? null}
       title={outlineFace?.title ?? ''}
       variable={outlineFace?.variable ?? false}
-      height={outlineHeight}
+      height={outlinePanelHeight}
+      {sample}
+      expanded={outlineWide}
+      onToggleExpanded={() => (outlineWide = !outlineWide)}
       onResize={setOutlineHeight}
       onClose={() => setOutlineOpen(false)}
     />
@@ -1897,13 +1960,24 @@
       pressed={railOpen}
       onclick={() => setRail(!railOpen)}
     />
-    <IconButton
-      icon={outlineOpen ? 'panel-bottom-open' : 'panel-bottom'}
-      size="sm"
-      label="{outlineOpen ? 'Hide' : 'Show'} outlines & metrics ({keys('J')})"
-      pressed={outlineOpen}
-      onclick={() => setOutlineOpen(!outlineOpen)}
-    />
+    <!-- The bottom panel's toggle, paired with its expand when open. -->
+    <span class="pane-pair" class:paired={outlineOpen}>
+      <IconButton
+        icon={outlineOpen ? 'panel-bottom-state' : 'panel-bottom'}
+        size="sm"
+        label="{outlineOpen ? 'Hide' : 'Show'} outlines & metrics ({keys('J')})"
+        pressed={outlineOpen}
+        onclick={() => setOutlineOpen(!outlineOpen)}
+      />
+      {#if outlineOpen}
+        <IconButton
+          icon={outlineWide ? 'bottom-restore' : 'bottom-expand'}
+          size="sm"
+          label={outlineWide ? 'Restore outlines panel height' : 'Expand outlines panel'}
+          onclick={() => (outlineWide = !outlineWide)}
+        />
+      {/if}
+    </span>
     {#if scanning !== null}
       <span class="status-item" role="status">
         {#if progress && progress.toRead > 0}
@@ -1957,16 +2031,15 @@
     {/if}
     <IconButton icon="command" size="sm" label="Command palette ({keys('P', true)})" onclick={() => (paletteOpen = true)} />
     <IconButton icon="gear" size="sm" label="Settings ({keys(',')})" onclick={() => (settingsOpen = true)} />
-    <span class="panes">
+    <!-- The inspector's expand, paired with its toggle when open. -->
+    <span class="panes pane-pair" class:paired={inspectorShown}>
       {#if inspectorShown}
-        <span class="expand" class:wide>
-          <IconButton
-            icon="expand"
-            size="sm"
-            label={wide ? 'Restore inspector width' : 'Expand inspector'}
-            onclick={() => (wide = !wide)}
-          />
-        </span>
+        <IconButton
+          icon={wide ? 'inspector-restore' : 'inspector-expand'}
+          size="sm"
+          label={wide ? 'Restore inspector width' : 'Expand inspector'}
+          onclick={() => (wide = !wide)}
+        />
       {/if}
       <IconButton
         icon={inspectorShown ? 'sidebar-right-open' : 'sidebar-right'}
@@ -2090,6 +2163,13 @@
     flex: 1;
     min-width: 0;
   }
+  /* Expanded, the outlines panel rises over the list, bottom-aligned, so the
+     list's top strip (its sample bar and first rows) stays in view. */
+  .app.outline-wide .panel-slot {
+    grid-row: 1 / 3;
+    align-self: end;
+    z-index: 1;
+  }
   /* Widened: the list keeps a strip, the inspector takes the rest. */
   .app.wide .inspector-slot {
     width: calc(100vw - var(--rail-w) - var(--center-narrow));
@@ -2143,18 +2223,25 @@
 
   /* The right pane's icons, at the far right as the sidebar's is at the left. */
   .panes {
-    display: flex;
-    align-items: center;
-    gap: 2px;
     margin-left: var(--s-2);
-    padding-left: var(--s-2);
-    border-left: 1px solid var(--faint);
   }
-  .expand :global(svg) {
-    transition: transform var(--dur) var(--ease);
+  /* A pane's toggle and its expand, drawn as one joined group so they read
+     as a pair. Only the toggle shows while the pane is closed. */
+  .pane-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    border: 1px solid transparent;
+    border-radius: var(--r-2);
   }
-  .expand.wide :global(svg) {
-    transform: rotate(180deg);
+  .pane-pair.paired {
+    border-color: var(--line);
+  }
+  .pane-pair.paired :global(.fm-icon-btn) {
+    border-radius: 0;
+  }
+  .pane-pair.paired :global(.fm-icon-btn + .fm-icon-btn) {
+    border-left: 1px solid var(--line);
   }
 
   /* Status bar ----------------------------------------------------------- */
@@ -2171,7 +2258,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-1);
-    height: 28px;
+    height: var(--status);
     padding: 0 var(--s-2);
     border-top: 1px solid var(--faint);
     background: var(--lightbox);
@@ -2187,7 +2274,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    height: 22px;
+    height: var(--control-sm);
     padding: 0 var(--s-2);
     border-radius: var(--r-1);
     white-space: nowrap;
@@ -2240,7 +2327,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    height: 30px;
+    height: var(--nav-row);
     padding: 0 var(--s-2);
     border-radius: var(--r-2);
     color: var(--ink);
@@ -2334,7 +2421,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    height: 30px;
+    height: var(--nav-row);
     padding: 0 var(--s-1) 0 var(--s-2);
     border-radius: var(--r-2);
     color: var(--ink);
@@ -2413,7 +2500,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    height: 30px;
+    height: var(--nav-row);
     padding: 0 var(--s-2);
     border-radius: var(--r-2);
     text-align: left;
@@ -2439,9 +2526,15 @@
     translate: -50% 0;
     z-index: var(--z-bar);
     display: flex;
+    /* In a narrow list the actions wrap inside the bar rather than spill
+       past it into the inspector. */
+    flex-wrap: wrap;
+    justify-content: center;
     align-items: center;
     gap: var(--s-2);
+    width: max-content;
     max-width: calc(100% - 2 * var(--s-5));
+    box-sizing: border-box;
     padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4);
     border-radius: var(--r-3);
     background: var(--raised);
@@ -2526,14 +2619,15 @@
   .tester {
     display: flex;
     align-items: center;
-    gap: var(--s-5);
-    height: 52px;
-    padding: 0 var(--s-5);
+    /* In a narrow list the sample box takes a row to itself and the layout
+       and size controls sit centred beneath it, instead of being squeezed. */
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s-2) var(--s-5);
+    min-height: var(--bar);
+    box-sizing: border-box;
+    padding: var(--s-1) var(--s-5);
     border-bottom: 1px solid var(--faint);
-  }
-  .sample {
-    flex: 1;
-    min-width: 0;
   }
   .results {
     flex: 1;
@@ -2551,17 +2645,6 @@
   .grid-row.last {
     padding-bottom: 20px;
   }
-  .sample input {
-    width: 100%;
-    border: 0;
-    background: none;
-    font-size: var(--text-3);
-    padding: var(--s-1) 0;
-    outline-offset: 4px;
-  }
-  .sample input::placeholder {
-    color: var(--muted);
-  }
   .size {
     display: flex;
     align-items: center;
@@ -2576,6 +2659,11 @@
     color: var(--muted);
     max-width: 52ch;
   }
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+  }
   .empty p {
     margin: 0 0 var(--s-4);
     line-height: 1.55;
@@ -2585,15 +2673,11 @@
     font-size: var(--text-4);
     margin: 0 0 var(--s-2);
   }
+  /* A plain monochrome icon: blue means "active" here, so it isn't used to decorate. */
   .empty-icon {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: var(--s-4);
-    border-radius: var(--r-full);
-    background: var(--cyan-soft);
-    color: var(--cyan);
+    display: block;
+    margin-bottom: var(--s-3);
+    color: var(--muted);
   }
 
   @media (max-width: 1100px) {

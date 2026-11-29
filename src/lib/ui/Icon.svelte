@@ -10,7 +10,10 @@
   // never as decoration beside a label that already says it.
   import type { Component } from 'svelte';
   import ALargeSmall from '@lucide/svelte/icons/a-large-small';
-  import ArrowLeftFromLine from '@lucide/svelte/icons/arrow-left-from-line';
+  import PanelRightOpen from '@lucide/svelte/icons/panel-right-open';
+  import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
+  import PanelBottomOpen from '@lucide/svelte/icons/panel-bottom-open';
+  import PanelBottomClose from '@lucide/svelte/icons/panel-bottom-close';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
@@ -22,7 +25,7 @@
   import CircleMinus from '@lucide/svelte/icons/circle-minus';
   import CircleX from '@lucide/svelte/icons/circle-x';
   import CloudDownload from '@lucide/svelte/icons/cloud-download';
-  import Columns2 from '@lucide/svelte/icons/columns-2';
+  import GitCompareArrows from '@lucide/svelte/icons/git-compare-arrows';
   import Command from '@lucide/svelte/icons/command';
   import Copy from '@lucide/svelte/icons/copy';
   import Download from '@lucide/svelte/icons/download';
@@ -134,7 +137,8 @@
     folder: { c: Folder },
     duplicates: { c: Files },
     'style-viewer': { c: Newspaper },
-    compare: { c: Columns2 },
+    // Not a split-panel glyph: that read as a pane control beside Expand.
+    compare: { c: GitCompareArrows },
     // Folders
     'folder-plus': { c: FolderPlus },
     rescan: { c: FolderSync },
@@ -181,10 +185,13 @@
     'sidebar-right': { c: PanelRight },
     'sidebar-right-open': { c: PanelRight, fill: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4z' },
     'panel-bottom': { c: PanelBottom },
-    'panel-bottom-open': { c: PanelBottom, fill: 'M3 15h18v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
-    // The inspector's widen arrow: the pane's edge pushed left. Rotated 180°
-    // when widened, it points back.
-    expand: { c: ArrowLeftFromLine },
+    // Named for its state, not Lucide's arrow glyph of the same name.
+    'panel-bottom-state': { c: PanelBottom, fill: 'M3 15h18v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
+    // Expanding and restoring a pane: the arrow shows which way it moves.
+    'inspector-expand': { c: PanelRightOpen },
+    'inspector-restore': { c: PanelRightClose },
+    'bottom-expand': { c: PanelBottomOpen },
+    'bottom-restore': { c: PanelBottomClose },
   } satisfies Record<string, { c: Component<Record<string, unknown>>; fill?: string }>;
 
   export type IconName = keyof typeof icons;

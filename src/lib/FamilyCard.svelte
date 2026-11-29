@@ -66,6 +66,7 @@
   class="card"
   data-family={family.name}
   class:current
+  class:selecting={selectedFaces.size > 0}
   aria-label={family.name}
   use:draggableFamily={() => dragPayload(family)}
 >
@@ -85,22 +86,26 @@
   </button>
 
   <footer>
-    <span class="check">
-      <Checkbox
-        checked={picked > 0 && picked === family.faces.length}
-        indeterminate={picked > 0 && picked < family.faces.length}
-        label="Select {family.name}"
-        onCheckedChange={(on) => onSelectFaces(family.faces.map((f) => f.id), on)}
+    <!-- As in list rows: the on/off circle beside the name, the selection
+         checkbox under it in the same column, shown on hover or when needed. -->
+    <span class="stack">
+      <ActiveToggle
+        state={family.installed ? 'installed' : family.activation}
+        name={family.name}
+        on={onCount}
+        total={toggleable.length}
+        disabled={busy}
+        onToggle={(on) => onToggle(family, on)}
       />
+      <span class="check" class:picked={picked > 0}>
+        <Checkbox
+          checked={picked > 0 && picked === family.faces.length}
+          indeterminate={picked > 0 && picked < family.faces.length}
+          label="Select {family.name}"
+          onCheckedChange={(on) => onSelectFaces(family.faces.map((f) => f.id), on)}
+        />
+      </span>
     </span>
-    <ActiveToggle
-      state={family.installed ? 'installed' : family.activation}
-      name={family.name}
-      on={onCount}
-      total={toggleable.length}
-      disabled={busy}
-      onToggle={(on) => onToggle(family, on)}
-    />
     <div class="info">
       <p class="name" title={family.name}>{family.name}</p>
       <p class="meta">
@@ -170,11 +175,30 @@
     padding: var(--s-3) var(--s-4);
     border-top: 1px solid var(--faint);
   }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    flex: none;
+  }
   .check {
     display: grid;
     place-items: center;
-    width: 18px;
-    flex: none;
+    width: var(--control-sm);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .card:hover .check,
+  .card:focus-within .check,
+  .card.selecting .check,
+  .check.picked {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .check {
+      opacity: 1;
+    }
   }
   .info {
     flex: 1;
@@ -223,8 +247,8 @@
   .badge {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: var(--control-sm);
+    height: var(--control-sm);
     flex: none;
     border-radius: var(--r-full);
     background: var(--magenta-soft);

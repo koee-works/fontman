@@ -121,7 +121,7 @@
     <p class="empty">Looking for duplicate files…</p>
   {:else if groups.length === 0}
     <div class="empty">
-      <span class="empty-icon"><Icon name="duplicates" size={20} /></span>
+      <span class="empty-icon"><Icon name="duplicates" size={24} /></span>
       <h2>No duplicate files</h2>
       <p>Every font file in your library is unique. Files with identical bytes would be listed here.</p>
     </div>
@@ -156,10 +156,10 @@
               {@const p = split(c.path)}
               <li class:gone={!c.exists}>
                 <span class="path" aria-label={c.path}><span class="dir">{p.dir}</span><span class="file">{p.name}</span></span>
-                {#if c.inUse}<span class="pill on">In use</span>{/if}
-                {#if c.installed}<span class="pill"><Icon name="lock" size={12} />System</span>{/if}
-                {#if c.active}<span class="pill on"><Icon name="active" size={12} />Active</span>{/if}
-                {#if !c.exists}<span class="pill">Missing</span>{/if}
+                {#if c.inUse}<span class="flag on">In use</span>{/if}
+                {#if c.installed}<span class="flag"><Icon name="lock" size={12} />System</span>{/if}
+                {#if c.active}<span class="flag on"><Icon name="active" size={12} />Active</span>{/if}
+                {#if !c.exists}<span class="flag warn"><Icon name="warning" size={12} />Missing</span>{/if}
                 <IconButton icon="reveal" size="sm" label="Show in folder" disabled={!c.exists} onclick={() => reveal(c.path)} />
                 <IconButton
                   icon="trash"
@@ -199,7 +199,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-3);
-    height: 52px;
+    height: var(--bar);
     flex: none;
     padding: 0 var(--s-4) 0 var(--s-5);
     border-bottom: 1px solid var(--faint);
@@ -286,22 +286,21 @@
   .dir {
     color: var(--muted);
   }
-  .pill {
+  /* Status words as plain text with an icon, not pills: they aren't controls. */
+  .flag {
     display: inline-flex;
     align-items: center;
     gap: var(--s-1);
-    height: 20px;
-    padding: 0 var(--s-2);
-    border-radius: var(--r-full);
-    background: var(--hover);
     color: var(--muted);
     font-size: var(--text-1);
     font-weight: 500;
     white-space: nowrap;
   }
-  .pill.on {
-    background: var(--cyan-soft);
+  .flag.on {
     color: var(--cyan);
+  }
+  .flag.warn {
+    color: var(--amber);
   }
 
   .empty {
@@ -319,14 +318,10 @@
     margin: 0;
     line-height: 1.55;
   }
+  /* A plain monochrome icon: blue means "active" here, so it isn't used to decorate. */
   .empty-icon {
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    margin-bottom: var(--s-4);
-    border-radius: var(--r-full);
-    background: var(--cyan-soft);
-    color: var(--cyan);
+    display: block;
+    margin-bottom: var(--s-3);
+    color: var(--muted);
   }
 </style>

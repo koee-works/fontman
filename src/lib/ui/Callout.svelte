@@ -89,8 +89,8 @@
   .dismiss {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: var(--control-sm);
+    height: var(--control-sm);
     margin: -2px -6px 0 0;
     border-radius: var(--r-1);
     color: var(--muted);

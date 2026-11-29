@@ -140,6 +140,14 @@ export interface Outlines {
   glyphs: GlyphOutline[];
 }
 
+/** Why a face can't be shown; see font-core's health.rs. */
+export interface FaceHealth {
+  kind: 'ok' | 'missing' | 'unreadable' | 'unsupported' | 'damaged';
+  path: string;
+  folder: string | null;
+  detail: string | null;
+}
+
 export interface FaceDetail {
   faceId: string;
   filePath: string;
@@ -324,11 +332,13 @@ export const api = {
   removeRoot: (path: string) => invoke<number>('remove_root', { path }),
   listFamilies: () => invoke<FamilySummary[]>('list_families'),
   faceDetail: (id: string) => invoke<FaceDetail>('face_detail', { id }),
+  faceHealth: (id: string) => invoke<FaceHealth | null>('face_health', { id }),
   faceCoverage: (id: string) => invoke<[number, number][]>('face_coverage', { id }),
   /** The OpenType features a face offers, read from its file. */
   faceFeatures: (id: string) => invoke<FontFeature[]>('face_features', { id }),
   /** Outlines of up to 32 characters, and the face's vertical metrics. */
-  glyphOutlines: (id: string, text: string) => invoke<Outlines>('glyph_outlines', { id, text }),
+  glyphOutlines: (id: string, text: string, axes: [string, number][] = []) =>
+    invoke<Outlines>('glyph_outlines', { id, text, axes }),
   setFacesActive: (ids: string[], active: boolean) =>
     invoke<ToggleResult[]>('set_faces_active', { ids, active }),
   conflicts: () => invoke<ConflictReport>('conflicts'),

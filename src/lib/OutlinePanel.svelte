@@ -1,5 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { api, type GlyphOutline, type Outlines } from './api';
+  import { axisPositions, axisSettings, changedAxes, describeAxes } from './axes.svelte';
+  import { diagnose, faceIssues } from './face-health.svelte';
+  import FaceProblem from './ui/FaceProblem.svelte';
   import { specimen } from './fonts';
   import IconButton from './ui/IconButton.svelte';
   import NumberField from './ui/NumberField.svelte';
@@ -18,10 +22,16 @@
     variable: boolean;
     /** Height in px, set by dragging the top edge. */
     height: number;
+    /** The sample text typed in the list's bar, if any: it's the starting text. */
+    sample: string;
+    /** Expanded to cover most of the window, as the inspector can widen. */
+    expanded: boolean;
+    onToggleExpanded: () => void;
     onResize: (px: number) => void;
     onClose: () => void;
   }
-  let { faceId, title, variable, height, onResize, onClose }: Props = $props();
+  let { faceId, title, variable, height, sample, expanded, onToggleExpanded, onResize, onClose }: Props =
+    $props();
 
   const load = <T,>(k: string, d: T): T => {
     try {
@@ -39,7 +49,9 @@
     }
   };
 
-  let text = $state(load('outline-text', 'Hamburg'));
+  // Starts with the list's sample text when there is one, else what was last
+  // drawn here. Opening the panel again picks up the list's text afresh.
+  let text = $state(untrack(() => sample.trim() ? sample : load('outline-text', 'Hamburg')));
   let filled = $state(load('outline-filled', false));
   let points = $state(load('outline-points', true));
   let lines = $state(load('outline-metrics', true));
@@ -58,11 +70,13 @@
   let selected = $state(0);
   let hovered = $state<number | null>(null);
 
-  // Fetch after typing settles; drop answers for text or fonts since changed.
+  // Fetch after typing or moving an axis settles; drop answers for text or
+  // fonts since changed. Axis positions come from the inspector's sliders.
   let seq = 0;
   $effect(() => {
     const id = faceId;
     const t = text || ' ';
+    const axes = axisSettings(id);
     const n = ++seq;
     if (!id) {
       data = null;
@@ -70,14 +84,19 @@
     }
     const timer = setTimeout(() => {
       api
-        .glyphOutlines(id, t)
+        .glyphOutlines(id, t, axes)
         .then((o) => {
           if (n !== seq) return;
           data = o;
           error = null;
           if (selected >= o.glyphs.length) selected = 0;
         })
-        .catch((e) => n === seq && (error = String(e)));
+        .catch((e) => {
+          if (n !== seq) return;
+          error = String(e);
+          // Ask why, so this panel says what the others say.
+          void diagnose(id);
+        });
     }, 120);
     return () => clearTimeout(timer);
   });
@@ -121,10 +140,13 @@
     return l;
   });
 
+  const issue = $derived(faceId ? faceIssues[faceId] : undefined);
+  const changed = $derived(changedAxes(faceId));
   const current = $derived<GlyphOutline | undefined>(data?.glyphs[hovered ?? selected]);
   const hex = (c: string) => 'U+' + c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
 
-  // Dragging the top edge sets the panel's height.
+  // Dragging the top edge sets the panel's height. Expanded, the panel fills
+  // the space itself, so the edge is out of the way.
   function resize(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -158,6 +180,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="edge"
+    class:hidden={expanded}
     role="separator"
     aria-orientation="horizontal"
     aria-label="Height of the outlines panel"
@@ -190,13 +213,23 @@
       <NumberField bind:value={() => em, (v) => (size = v)} min={40} max={4000} unit="px" label="Size in pixels per em" />
       <button class="toggle" aria-pressed={size === null} onclick={() => (size = null)}>Fit</button>
     </span>
+    <span class="expand">
+      <IconButton
+        icon={expanded ? 'bottom-restore' : 'bottom-expand'}
+        size="sm"
+        label={expanded ? 'Restore outlines panel height' : 'Expand outlines panel'}
+        onclick={onToggleExpanded}
+      />
+    </span>
     <IconButton icon="x" size="sm" label="Close outlines panel" onclick={onClose} />
   </header>
 
   {#if !faceId}
     <p class="empty">Open a font from the list to see its outlines.</p>
+  {:else if issue && issue.kind !== 'engine'}
+    <div class="problem"><FaceProblem {issue} /></div>
   {:else if error}
-    <p class="empty">Couldn't read this font's outlines: {error}</p>
+    <p class="empty">Couldn't draw this font's outlines.</p>
   {:else}
     <div class="body">
       <div class="canvas" class:crisp={!smooth} bind:clientHeight={canvasHeight}>
@@ -269,12 +302,19 @@
             <dt>Line gap</dt><dd>{m.lineGap}</dd>
           </dl>
           {#if m.measured}<p class="note">Cap and x-height measured from H and x; the font doesn't state them.</p>{/if}
-          {#if variable}<p class="note">Drawn at the font's default instance.</p>{/if}
+          {#if variable}
+            <p class="note">
+              {#if changed.length}Drawn at {describeAxes(changed)}, set in the inspector.{:else}Drawn at the default instance. Move the axis sliders in the inspector to draw another.{/if}
+            </p>
+          {/if}
+          {#if issue?.kind === 'engine'}
+            <p class="note">The preview engine can't draw this font, so other panels show no specimen. These outlines are read from the file directly.</p>
+          {/if}
         {/if}
 
         {#if current}
           <h3>
-            <span class="glyph-char" use:specimen={faceId}>{current.ch}</span>
+            {#if !issue}<span class="glyph-char" use:specimen={faceId}>{current.ch}</span>{/if}
             {hex(current.ch)}{#if current.name}<span class="muted"> · {current.name}</span>{/if}
           </h3>
           {#if current.glyphId === null}
@@ -291,6 +331,7 @@
           {/if}
         {/if}
 
+        {#if !issue}
         <h3>As rendered</h3>
         <div class="rendered" class:crisp={!smooth}>
           {#each [11, 14, 18, 28] as px (px)}
@@ -300,6 +341,7 @@
             </div>
           {/each}
         </div>
+        {/if}
       </aside>
     </div>
   {/if}
@@ -343,6 +385,9 @@
   .edge:focus-visible {
     outline: none;
   }
+  .edge.hidden {
+    display: none;
+  }
   :global(body.fm-resizing-y) {
     cursor: row-resize;
     user-select: none;
@@ -352,7 +397,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-2);
-    height: 36px;
+    height: var(--panel-head);
     flex: none;
     padding: 0 var(--s-2) 0 var(--s-4);
     border-bottom: 1px solid var(--faint);
@@ -573,12 +618,14 @@
   header > :global(.fm-icon-btn) {
     flex: none;
   }
-  @container (max-width: 860px) {
+  /* The header has to fit beside the list, which can be narrow with the
+     inspector open. Each step drops the least needed control first. */
+  @container (max-width: 1000px) {
     .font {
       display: none;
     }
   }
-  @container (max-width: 760px) {
+  @container (max-width: 900px) {
     .zoom {
       width: auto;
     }
@@ -593,5 +640,29 @@
     .text {
       width: 96px;
     }
+  }
+
+  /* Narrow, as when the inspector is widened: just the letters. The facts,
+     toggles and size controls go, leaving the text box, expand and close. */
+  @container (max-width: 560px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    aside,
+    .toggles,
+    .zoom,
+    .font {
+      display: none;
+    }
+    .text {
+      flex: 1;
+      width: auto;
+      min-width: 0;
+      margin-left: var(--s-2);
+    }
+  }
+  .problem {
+    padding: var(--s-4);
+    overflow-y: auto;
   }
 </style>

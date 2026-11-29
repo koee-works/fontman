@@ -16,6 +16,7 @@
 //    its font loads, so flinging through thousands of families costs nothing.
 
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { diagnose } from './face-health.svelte';
 
 export type LoadState = 'loading' | 'loaded' | 'error';
 
@@ -170,6 +171,8 @@ export function acquire(faceId: string): Promise<LoadState> {
         evict();
       } catch {
         entry.state = 'error';
+        // Ask why, so every panel can say the same thing about it.
+        void diagnose(faceId);
       }
       return entry.state;
     });
@@ -179,6 +182,11 @@ export function acquire(faceId: string): Promise<LoadState> {
   e.pins++;
   e.lastUsed = performance.now();
   return e.promise;
+}
+
+/** Drop faces that failed to load, so they're tried again (after a rescan). */
+export function forgetFailed() {
+  for (const [id, e] of entries) if (e.state === 'error') entries.delete(id);
 }
 
 export function release(faceId: string) {

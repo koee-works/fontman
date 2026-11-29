@@ -70,7 +70,7 @@ fn outlines_and_metrics_from_installed_fonts() {
         if face.subfamily != "Regular" {
             continue;
         }
-        let o = font_core::outlines(&face, "Hx\u{10FFFD}").unwrap();
+        let o = font_core::outlines(&face, "Hx\u{10FFFD}", &[]).unwrap();
         let m = &o.metrics;
         let (x, cap) = (m.x_height.unwrap(), m.cap_height.unwrap());
         assert!(m.descender < 0 && 0 < x && x < cap && cap <= m.ascender, "{m:?}");

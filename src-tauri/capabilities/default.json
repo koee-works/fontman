@@ -23,6 +23,9 @@
         },
         {
           "url": "https://github.com/koee-works/fontman/releases*"
+        },
+        {
+          "url": "https://zed.dev/extensions*"
         }
       ]
     },

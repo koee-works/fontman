@@ -1,6 +1,6 @@
 [package]
 name = "font-manager"
-version = "0.3.0"
+version = "0.4.0"
 description = "Cross-platform font manager with face-level activation"
 edition.workspace = true
 rust-version.workspace = true

@@ -512,6 +512,16 @@ async fn face_coverage(app: AppHandle, id: String) -> CmdResult<Vec<[u32; 2]>> {
     .await
 }
 
+/// Why a face can't be shown, if it can't: one answer for every panel.
+#[tauri::command]
+async fn face_health(app: AppHandle, id: String) -> CmdResult<Option<font_core::Health>> {
+    blocking(app, move |st| {
+        // A face no longer in the index answers None: the app's list is stale.
+        Ok(st.index().face(&id)?.map(|f| font_core::health(&f)))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn face_features(app: AppHandle, id: String) -> CmdResult<Vec<font_core::FontFeature>> {
     blocking(app, move |st| {
@@ -529,13 +539,15 @@ async fn glyph_outlines(
     app: AppHandle,
     id: String,
     text: String,
+    axes: Option<Vec<(String, f32)>>,
 ) -> CmdResult<font_core::Outlines> {
     blocking(app, move |st| {
         let face = st
             .index()
             .face(&id)?
             .ok_or_else(|| format!("unknown face {id}"))?;
-        font_core::outlines(&face, &text).map_err(|e| e.to_string().into())
+        font_core::outlines(&face, &text, &axes.unwrap_or_default())
+            .map_err(|e| e.to_string().into())
     })
     .await
 }
@@ -903,6 +915,7 @@ pub fn run() {
             face_coverage,
             face_features,
             glyph_outlines,
+            face_health,
             set_faces_active,
             conflicts,
             google_cmds::google_settings,

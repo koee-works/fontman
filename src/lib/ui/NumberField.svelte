@@ -112,7 +112,7 @@
     align-items: baseline;
     justify-content: flex-end;
     min-width: 44px;
-    height: 22px;
+    height: var(--control-sm);
     padding: 0 var(--s-1);
     margin-right: calc(var(--s-1) * -1);
     border: 1px solid transparent;

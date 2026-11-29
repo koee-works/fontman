@@ -50,7 +50,7 @@ fn themes_dir(app: &AppHandle) -> CmdResult<PathBuf> {
 /// Parse a theme file, refusing anything that isn't a usable Zed theme.
 pub fn parse_theme(bytes: &[u8]) -> Result<ThemeFamily, String> {
     let fam: ThemeFamily = serde_json::from_slice(bytes).map_err(|e| {
-        format!("This isn't a Zed theme file: {e}. Zed themes are JSON with a name and a list of themes.")
+        format!("Font Manager can't read this theme file: {e}. It reads Zed theme files, which are JSON with a name and a list of themes.")
     })?;
     if fam.name.trim().is_empty() || fam.themes.is_empty() {
         return Err("This theme file has no themes in it.".into());
@@ -104,8 +104,8 @@ pub async fn import_zed_theme(app: AppHandle) -> CmdResult<Option<UserTheme>> {
         let Some(picked) = dialog
             .dialog()
             .file()
-            .set_title("Import a Zed theme")
-            .add_filter("Zed theme", &["json"])
+            .set_title("Import a theme")
+            .add_filter("Theme file (.json)", &["json"])
             .blocking_pick_file()
         else {
             return Ok(None);

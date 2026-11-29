@@ -5,6 +5,8 @@
   import { draggableFamily, type DragPayload } from './drag';
   import ActiveToggle from './ui/ActiveToggle.svelte';
   import Checkbox from './ui/Checkbox.svelte';
+  import FaceProblem from './ui/FaceProblem.svelte';
+  import { faceIssues } from './face-health.svelte';
   import Icon from './ui/Icon.svelte';
 
   interface Props {
@@ -68,18 +70,14 @@
   class="family"
   data-family={family.name}
   class:current={openHere}
+  class:selecting={selectedFaces.size > 0}
   aria-label={family.name}
   use:draggableFamily={() => dragPayload(family)}
 >
+  <!-- The on/off circle and the selection checkbox share one column: the
+       circle beside the name, the checkbox under it beside the specimen,
+       shown on hover, focus, while checked, or once anything is selected. -->
   <header>
-    <span class="check">
-      <Checkbox
-        checked={picked > 0 && picked === family.faces.length}
-        indeterminate={picked > 0 && picked < family.faces.length}
-        label="Select {family.name}"
-        onCheckedChange={(on) => onSelectFaces(family.faces.map((f) => f.id), on)}
-      />
-    </span>
     <ActiveToggle
       state={family.installed ? 'installed' : family.activation}
       name={family.name}
@@ -97,8 +95,11 @@
     <span class="meta">
       {styles}{#if family.variable}, variable{/if}{#if family.installed}, installed{/if}
     </span>
-    {#each tags.slice(0, 4) as t (t)}<span class="tag">{t}</span>{/each}
-    {#if tags.length > 4}<span class="tag">+{tags.length - 4}</span>{/if}
+    {#if tags.length}
+      <span class="tags" title={tags.join(', ')}>
+        <Icon name="tag" size={12} />{tags.slice(0, 4).join(', ')}{#if tags.length > 4}, +{tags.length - 4}{/if}
+      </span>
+    {/if}
 
     {#if hasConflict}
       <span class="badge conflict" title="An active font elsewhere uses the same PostScript name">
@@ -109,6 +110,24 @@
     {#if actions}<span class="actions">{@render actions(family)}</span>{/if}
   </header>
 
+  <div class="body">
+  <span class="check" class:picked={picked > 0}>
+    <Checkbox
+      checked={picked > 0 && picked === family.faces.length}
+      indeterminate={picked > 0 && picked < family.faces.length}
+      label="Select {family.name}"
+      onCheckedChange={(on) => onSelectFaces(family.faces.map((f) => f.id), on)}
+    />
+  </span>
+  {#if faceIssues[family.representative]}
+  <div class="specimen-problem">
+    <FaceProblem
+      issue={faceIssues[family.representative]!}
+      compact
+      onOpen={() => onSelect(family.representative)}
+    />
+  </div>
+  {:else}
   <button
     class="specimen"
     class:current={selectedFaceId === family.representative}
@@ -120,24 +139,28 @@
   >
     {text}
   </button>
+  {/if}
+  </div>
 
   {#if expanded}
     <ul class="faces">
       {#each family.faces as face (face.id)}
         <li class:current={selectedFaceId === face.id}>
-          <span class="check">
-            <Checkbox
-              checked={selectedFaces.has(face.id)}
-              label="Select {family.name} {face.subfamily}"
-              onCheckedChange={(on) => onSelectFaces([face.id], on)}
+          <span class="stack">
+            <ActiveToggle
+              state={face.installed ? 'installed' : face.active ? 'all' : 'none'}
+              name="{family.name} {face.subfamily}"
+              disabled={busy}
+              onToggle={(on) => onToggleFace(face, on)}
             />
+            <span class="check" class:picked={selectedFaces.has(face.id)}>
+              <Checkbox
+                checked={selectedFaces.has(face.id)}
+                label="Select {family.name} {face.subfamily}"
+                onCheckedChange={(on) => onSelectFaces([face.id], on)}
+              />
+            </span>
           </span>
-          <ActiveToggle
-            state={face.installed ? 'installed' : face.active ? 'all' : 'none'}
-            name="{family.name} {face.subfamily}"
-            disabled={busy}
-            onToggle={(on) => onToggleFace(face, on)}
-          />
           <button class="face" onclick={() => onSelect(face.id)}>
             <span class="label">
               <span title={face.subfamily}>{face.subfamily}</span>
@@ -189,11 +212,36 @@
     min-height: 24px;
     color: var(--muted);
   }
+  /* The checkbox sits in the circle's column (as wide as a small control), revealed on hover
+     or focus, kept while checked or while anything is selected, and always
+     shown on touch screens. Hidden, it still takes its space, so nothing moves. */
   .check {
     display: grid;
     place-items: center;
-    width: 18px;
+    width: var(--control-sm);
     flex: none;
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .family:hover > .body > .check,
+  .family:focus-within > .body > .check,
+  .faces li:hover .check,
+  .faces li:focus-within .check,
+  .family.selecting .check,
+  .check.picked {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .check {
+      opacity: 1;
+    }
+  }
+  .body {
+    display: grid;
+    grid-template-columns: var(--control-sm) minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s-2);
+    margin-top: var(--s-1);
   }
 
   .name {
@@ -226,20 +274,19 @@
     white-space: nowrap;
   }
 
-  .tag {
-    height: 18px;
-    padding: 0 var(--s-2);
-    border-radius: var(--r-full);
-    background: var(--hover);
+  /* Tags as plain metadata, not pills: they aren't clickable here. */
+  .tags {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+    min-width: 0;
     font-size: var(--text-1);
-    line-height: 18px;
     white-space: nowrap;
-    max-width: 16ch;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .family.current .tag {
-    background: color-mix(in srgb, var(--sheet) 60%, transparent);
+  .tags :global(svg) {
+    flex: none;
   }
   .badge {
     display: inline-flex;
@@ -286,9 +333,8 @@
     display: block;
     width: 100%;
     text-align: left;
-    margin-top: var(--s-1);
-    /* Under the family name: checkbox, toggle and their gaps. */
-    padding: 2px 0 2px 56px;
+    min-width: 0;
+    padding: 2px 0;
     line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
@@ -303,8 +349,8 @@
      content inset so the selection border never touches the checkbox. The
      negative margin cancels that inset, so face checkboxes line up under the
      family checkbox and face names under the family name. */
-  /* Styles sit one column in from their family: each style's checkbox lines
-     up under the family's on/off circle. */
+  /* Styles sit one column in from their family, under its name: each
+     style's circle and checkbox stack in their own narrow column. */
   .faces {
     list-style: none;
     margin: var(--s-2) calc(var(--s-2) * -1) 0 calc(30px - var(--s-2));
@@ -314,9 +360,10 @@
   }
   .faces li {
     display: grid;
-    grid-template-columns: 18px 22px 1fr;
+    grid-template-columns: var(--control-sm) 1fr;
     align-items: center;
     gap: var(--s-2);
+    min-height: 44px;
     padding: 2px var(--s-2);
     border: 1px solid transparent;
     border-radius: var(--r-2);
@@ -331,6 +378,16 @@
   .faces li.current {
     background: var(--sheet);
     border-color: var(--cyan-solid);
+  }
+  .specimen-problem {
+    min-width: 0;
+    margin-left: calc(var(--s-2) * -1);
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
   }
   .face {
     display: grid;

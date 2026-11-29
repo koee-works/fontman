@@ -63,6 +63,8 @@ Click a family to open the inspector on the right. It shows the specimen and
 details, and has tabs for a waterfall of sizes, the OpenType features the font
 supports, and every character it contains. Variable fonts get a slider for each axis.
 
+The outlines panel (Ctrl+J, or ⌘+J on a Mac) draws the open font's glyphs from their outlines, with its metrics. It starts with the text in the list's sample bar, follows the axis sliders, and can expand to most of the window.
+
 ![The inspector showing an active font with its specimen and details](docs/screenshots/inspector.png)
 
 ![The waterfall tab, one line at every size from 72 down to 14](docs/screenshots/waterfall.png)
@@ -109,7 +111,8 @@ Font Manager talks to Google only to fetch the catalog and the font files.
 ## Make it yours
 
 Open **Settings** with Ctrl+, (⌘+, on a Mac), or the gear in the status bar. You can
-choose light, dark or follow your system, pick a theme, and turn motion off or down.
+choose light, dark or follow your system, pick a theme, set the spacing to condensed,
+regular or comfortable, and turn motion off or down.
 The command palette (Ctrl+Shift+P, or ⌘+Shift+P) runs any action by name.
 
 ![The same library in dark mode](docs/screenshots/dark.png)

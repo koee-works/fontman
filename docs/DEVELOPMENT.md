@@ -168,6 +168,11 @@ opens a panel docked under the font list, as Zed docks its terminal. It
 shows the font open in the inspector, or the last one opened, drawn from its
 actual outlines rather than as text.
 
+- **Expand:** the arrow in its header raises the panel to most of the
+  window, leaving the top of the list in view, as the inspector widens. Escape,
+  the arrow again, or the palette's **Restore outlines panel height** brings it
+  back. The panel's height is remembered; expanding isn't.
+
 - **Metrics:** the ascender, cap height, x-height, baseline and descender
   are drawn as lines across the glyphs and labelled with their values in
   font units. A side list gives units per em and the line gap too. If the
@@ -189,8 +194,13 @@ actual outlines rather than as text.
   system decides, so the outline drawing is the reliable comparison.
 - **What you type:** up to 32 characters, drawn one glyph per character
   through the font's character map. No shaping happens, so ligatures and
-  OpenType features don't apply. Variable fonts are drawn at their default
-  instance. A character the font lacks shows as "no glyph".
+  OpenType features don't apply. A character the font lacks shows as "no glyph".
+- **Starting text:** when the bar above the list has text, the panel opens
+  with it. Otherwise it keeps what was last drawn here.
+- **Variable axes:** drawn at the positions set in the inspector's Variable
+  axes sliders, which both panels share for the session (not saved, so a font
+  reopens at its defaults). Settings are passed to the backend, which sets
+  each axis with ttf-parser; axes a font lacks are ignored.
 
 ### Waterfall
 
@@ -227,7 +237,7 @@ focused row. Long-press opens it on touch screens.
 
 ### Compare
 
-**Compare**, under Tools (or the columns button in the inspector, or
+**Compare**, under Tools (or the compare button in the inspector, or
 "Compare two styles" in the palette), sets two styles on the same text, so
 differences show at a glance. Each side has its own font and style picker.
 Swap exchanges them, and opening Compare from the inspector puts the style
@@ -291,6 +301,28 @@ stays active), and duplicate copies are recognised rather than re-read.
 
 Scans run one at a time: a rescan asked for while the watcher is scanning
 waits its turn rather than failing.
+
+### When a font can't be shown
+
+A preview that fails, or outlines that can't be read, ask the backend once
+(`face_health`) why, and every panel shows the same answer
+(`lib/face-health.svelte.ts`, `ui/FaceProblem.svelte`): the list row, the
+inspector and the outlines panel.
+
+- **File moved or deleted**, **Can't read this file** and **This file is
+  damaged** offer **Rescan** (the file's folder, when it's inside the library)
+  and **Show in folder**.
+- **This format can't be previewed** names what the app supports.
+- **Can't draw a preview of this font** means the file reads fine but the
+  webview refuses it; the outlines panel still draws it and says why the other
+  panels show no specimen.
+- A rescan clears every answer and retries failed previews.
+
+Other states the same review covered: a library folder with no fonts names
+the folders, says which can't be found and what file types count; Compare
+says when a font from the last comparison is gone; and the outlines panel,
+Compare and the style viewer each say which axis settings they show
+("Drawn at Weight 350, set in the inspector", or "Default instance").
 
 ### Duplicate files
 
@@ -415,6 +447,18 @@ Settings opens in its own window over the library (the gear in the status bar,
 or **Ctrl/⌘+,**), laid out like Zed's: pages on the left (Appearance, Library,
 Google Fonts, Tags, About), settings as rows on the right. The search box
 finds any setting and jumps to it. Esc or × closes it.
+
+### Density
+
+Settings → Appearance → **Density** (also in the palette) sets how much room
+the interface uses: **Condensed**, **Regular** (the default) or
+**Comfortable**. It changes spacing, control heights, toolbars, sidebar rows,
+panel headers and the status bar, never font previews or text sizes.
+`lib/density.svelte.ts` writes the tokens (`--s-1`…`--s-8`, `--control-sm`,
+`--control`, `--bar`, `--panel-head`, `--nav-row`, `--status`) onto `<html>`
+before the first paint; `app.css` holds the Regular values. The font list
+re-measures its rows when density changes. New components should size with
+these tokens rather than fixed pixels so they follow the setting.
 
 ### Motion
 

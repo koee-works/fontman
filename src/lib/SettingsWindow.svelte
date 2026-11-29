@@ -80,7 +80,7 @@
     align-items: center;
     gap: var(--s-3);
     flex: none;
-    height: 52px;
+    height: var(--bar);
     padding: 0 var(--s-3) 0 var(--s-6);
     border-bottom: 1px solid var(--faint);
   }

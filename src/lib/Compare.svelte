@@ -2,6 +2,8 @@
   import { api, type FaceDetail, type FamilySummary } from './api';
   import { compare, type Pick, type Side } from './compare-state.svelte';
   import { specimen } from './fonts';
+  import Callout from './ui/Callout.svelte';
+  import { changedAxes, describeAxes } from './axes.svelte';
   import FontPicker from './ui/FontPicker.svelte';
   import Icon from './ui/Icon.svelte';
   import IconButton from './ui/IconButton.svelte';
@@ -66,6 +68,12 @@
   };
 
   const display = $derived(s.sample.trim() || 'Hamburgefonstiv');
+  const replacedText = $derived.by(() => {
+    const r = compare.replaced;
+    if (!r.length) return '';
+    const names = r.length === 1 ? r[0] : `${r.slice(0, -1).join(', ')} and ${r[r.length - 1]}`;
+    return `${names}, from your last comparison, ${r.length === 1 ? 'is' : 'are'} no longer in your library. Pick a style on each side to compare.`;
+  });
   const sections = $derived([
     // `line`: one line per style, cut at the edge rather than wrapped, so
     // the two stay letter for letter comparable whatever their widths.
@@ -127,6 +135,12 @@
         onValueChange={(id) => compare.set(side, { family: fam.name, faceId: id })}
       />
     {/if}
+    {#if changedAxes(faceIdOf(side)).length}
+      <!-- Compare shows the default instance; say so when the inspector differs. -->
+      <span class="instance" title="Compare always shows a variable font at its default instance.">
+        Default instance; the inspector is set to {describeAxes(changedAxes(faceIdOf(side)))}
+      </span>
+    {/if}
   </div>
 {/snippet}
 
@@ -174,6 +188,10 @@
     </div>
     <IconButton icon="swap" label="Swap the two styles" onclick={() => compare.swap()} />
   </div>
+
+  {#if replacedText}
+    <Callout tone="info" onDismiss={() => (compare.replaced = [])}>{replacedText}</Callout>
+  {/if}
 
   <div class="scroll">
     <div class="heads" class:overlay={s.mode === 'overlay'}>
@@ -255,7 +273,7 @@
     display: flex;
     align-items: center;
     gap: var(--s-4);
-    height: 52px;
+    height: var(--bar);
     flex: none;
     padding: 0 var(--s-4) 0 var(--s-5);
     border-bottom: 1px solid var(--faint);
@@ -297,6 +315,7 @@
     z-index: 1;
     display: grid;
     grid-template-columns: 1fr 1fr;
+    align-items: start;
     gap: var(--s-6);
     padding: var(--s-3) 0;
     background: var(--sheet);
@@ -304,6 +323,7 @@
   }
   .pick {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--s-2);
     min-width: 0;
@@ -434,5 +454,10 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .instance {
+    flex-basis: 100%;
+    color: var(--muted);
+    font-size: var(--text-1);
   }
 </style>

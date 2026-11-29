@@ -7,6 +7,9 @@
   import Waterfall from './Waterfall.svelte';
   import FeaturesPanel from './FeaturesPanel.svelte';
   import { featureCss } from './features';
+  import { axisPosition, registerAxes, setAxisPosition } from './axes.svelte';
+  import { faceIssues } from './face-health.svelte';
+  import FaceProblem from './ui/FaceProblem.svelte';
   import { specimen } from './fonts';
   import GlyphMap from './GlyphMap.svelte';
   import Button from './ui/Button.svelte';
@@ -32,6 +35,9 @@
     onCompare: () => void;
     onToggle: (active: boolean) => void;
     onClose: () => void;
+    /** Widened over most of the window. */
+    wide?: boolean;
+    onToggleWide?: () => void;
     collections: Collection[];
     /** Add this style to a collection, or take it out. */
     onCollection: (collection: Collection, member: boolean) => void;
@@ -53,6 +59,8 @@
     onCompare,
     onToggle,
     onClose,
+    wide = false,
+    onToggleWide,
     collections,
     onCollection,
     onNewCollection,
@@ -66,17 +74,10 @@
 
   let tab = $state('specimen');
 
-  // Axis positions, reset whenever a different face is opened.
-  let axisValues = $state<Record<string, number>>({});
-  $effect(() => {
-    axisValues = Object.fromEntries(face.axes.map((a) => [a.tag, a.default]));
-  });
-
+  // Axis positions are shared with the outlines panel (lib/axes.svelte.ts).
+  $effect(() => registerAxes(face));
   const variation = $derived(
-    face.axes
-      .filter((a) => axisValues[a.tag] !== undefined)
-      .map((a) => `"${a.tag}" ${axisValues[a.tag]}`)
-      .join(', ') || 'normal',
+    face.axes.map((a) => `"${a.tag}" ${axisPosition(face, a.tag)}`).join(', ') || 'normal',
   );
   const visibleAxes = $derived(face.axes.filter((a) => !a.hidden));
 
@@ -90,7 +91,7 @@
   });
   const features = $derived(featureCss(featureOn));
   const featureCount = $derived(Object.keys(featureOn).length);
-  const changed = $derived(face.axes.some((a) => axisValues[a.tag] !== a.default));
+  const changed = $derived(face.axes.some((a) => axisPosition(face, a.tag) !== a.default));
 
   const heading = $derived(sample.trim() || face.fullName || face.family);
   const waterfallText = $derived(sample.trim() || 'Sphinx of black quartz, judge my vow');
@@ -128,22 +129,36 @@
       {/if}
     </div>
     <IconButton icon="compare" label="Compare with another style" onclick={onCompare} />
+    {#if onToggleWide}
+      <IconButton
+        icon={wide ? 'inspector-restore' : 'inspector-expand'}
+        label={wide ? 'Restore inspector width' : 'Expand inspector'}
+        onclick={onToggleWide}
+      />
+    {/if}
     <IconButton icon="x" label="Close inspector (Esc)" onclick={onClose} />
   </header>
 
   <div class="status">
     {#if face.installed}
-      <span class="pill neutral"><Icon name="lock" size={12} />Installed by the system</span>
-    {:else if face.active}
-      <span class="pill on"><span class="dot"></span>Active</span>
-      <Button size="sm" variant="outline" disabled={busy} onclick={() => onToggle(false)}>
-        Deactivate
-      </Button>
+      <span class="installed"><Icon name="lock" size={14} />Installed by the system, always on</span>
     {:else}
-      <span class="pill neutral">Not active</span>
-      <Button size="sm" variant="solid" tone="accent" disabled={busy} onclick={() => onToggle(true)}>
-        Activate
-      </Button>
+      <!-- One control that shows the state and changes it, with the same
+           circle as the list's activation toggle. -->
+      <button
+        type="button"
+        class="switch"
+        class:on={face.active}
+        role="switch"
+        aria-checked={face.active}
+        aria-label="{face.family} {face.subfamily} active"
+        disabled={busy}
+        onclick={() => onToggle(!face.active)}
+      >
+        <Icon name={face.active ? 'active' : 'inactive'} size={16} />
+        <span class="state">{face.active ? 'Active' : 'Not active'}</span>
+        <span class="action">{face.active ? 'Turn off' : 'Turn on'}</span>
+      </button>
     {/if}
   </div>
 
@@ -202,6 +217,9 @@
   >
     <BitsTabs.Content value="specimen" class="fm-tab-panel">
       <div class="scroll">
+        {#if faceIssues[face.faceId]}
+          <div class="problem"><FaceProblem issue={faceIssues[face.faceId]!} /></div>
+        {:else}
         <p
           class="display"
           use:specimen={face.faceId}
@@ -221,6 +239,7 @@
           page sits, how the figures 0123456789 line up, whether an ampersand & a question
           mark? belong to the same family as the letters around them.
         </p>
+        {/if}
 
         {#if visibleAxes.length}
           <section class="axes" aria-labelledby="axes-heading">
@@ -231,8 +250,9 @@
                   icon="reset"
                   size="sm"
                   label="Reset axes to default"
-                  onclick={() =>
-                    (axisValues = Object.fromEntries(face.axes.map((a) => [a.tag, a.default])))}
+                  onclick={() => {
+                    for (const a of face.axes) setAxisPosition(face.faceId, a.tag, a.default);
+                  }}
                 />
               {/if}
             </div>
@@ -240,14 +260,14 @@
               <div class="axis">
                 <span class="axis-name" title={axis.tag}>{axis.name ?? axis.tag}</span>
                 <Slider
-                  bind:value={axisValues[axis.tag]!}
+                  bind:value={() => axisPosition(face, axis.tag), (v) => setAxisPosition(face.faceId, axis.tag, v)}
                   min={axis.min}
                   max={axis.max}
                   step={axis.max - axis.min > 20 ? 1 : 0.1}
                   label={axis.name ?? axis.tag}
                 />
                 <NumberField
-                  bind:value={axisValues[axis.tag]!}
+                  bind:value={() => axisPosition(face, axis.tag), (v) => setAxisPosition(face.faceId, axis.tag, v)}
                   min={axis.min}
                   max={axis.max}
                   step={axis.max - axis.min > 20 ? 1 : 0.1}
@@ -347,33 +367,56 @@
   .status {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: var(--s-2);
     margin: var(--s-3) 0;
   }
-  .pill {
+  .installed {
     display: inline-flex;
     align-items: center;
     gap: var(--s-2);
-    height: 24px;
+    min-height: var(--control);
+    color: var(--muted);
+    font-size: var(--text-2);
+  }
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    height: var(--control);
     padding: 0 var(--s-3);
-    border-radius: var(--r-full);
-    font-size: var(--text-1);
+    border: 1px solid var(--line);
+    border-radius: var(--r-2);
+    background: var(--sheet);
+    color: var(--muted);
+    font-size: var(--text-2);
+    transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+  }
+  .switch .state {
+    color: var(--ink);
     font-weight: 500;
   }
-  .pill.on {
+  .switch.on {
+    border-color: var(--cyan-solid);
     background: var(--cyan-soft);
     color: var(--cyan);
   }
-  .pill.neutral {
-    background: var(--hover);
+  .switch.on .state {
+    color: var(--cyan);
+  }
+  .switch .action {
+    margin-left: var(--s-3);
     color: var(--muted);
   }
-  .dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--r-full);
-    background: currentColor;
+  .switch:not(:disabled):hover .action {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .switch:disabled {
+    opacity: 0.55;
+  }
+  .problem {
+    margin: var(--s-3) 0 var(--s-6);
   }
   .conflict {
     margin-bottom: var(--s-3);
@@ -420,8 +463,10 @@
   .text {
     font-size: clamp(16px, 2cqi, 20px);
     line-height: 1.55;
-    /* A readable measure, however wide the inspector gets. */
-    max-width: 68ch;
+    /* A readable measure, however wide the inspector gets. `ch` is the
+       width of a zero, wider than an average letter: 56ch sets about 70
+       characters a line. */
+    max-width: 56ch;
     margin: 0 0 var(--s-6);
     font-synthesis: none;
   }

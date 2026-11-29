@@ -14,6 +14,7 @@ pub mod db;
 pub mod family;
 pub mod features;
 pub mod google;
+pub mod health;
 pub mod model;
 pub mod outline;
 pub mod parse;
@@ -21,6 +22,7 @@ pub mod scan;
 pub mod sfnt;
 
 pub use features::{features, FontFeature};
+pub use health::{health, Health, HealthKind};
 pub use outline::{outlines, Outlines};
 pub use model::{Conflict, FaceRecord, Family, FamilyActivation, FontFormat, VariationAxis};
 
