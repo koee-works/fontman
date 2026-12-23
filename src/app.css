@@ -105,6 +105,7 @@
      inside one. */
   --z-bar: 5;          /* selection bar over the list */
   --z-panel: 10;       /* inspector overlaying a narrow window */
+  --z-notice: 20;      /* messages, over every pane */
   --z-window: 50;      /* Settings */
   --z-dialog: 60;      /* confirmations and prompts, above Settings */
   --z-palette: 70;     /* command palette */

@@ -408,6 +408,17 @@ floats at the bottom of the list with the count and these actions:
 Dragging any selected family carries the whole selection onto a collection or
 tag.
 
+**Undo.** Turning fonts on or off, singly or in bulk, shows a message with
+**Undo**; **Ctrl/⌘+Z** does the same, latest change first, up to 50 back in a
+session. It covers fonts a Google Fonts download switched on. Styles switched
+again since, or gone from the library, are left alone. Messages come from
+`lib/notices.svelte.ts` and float over the main pane on every screen, so rows
+never move.
+
+**Adding a folder** opens the library with any search and filters cleared, then
+shows just the fonts the folder brought in, with Activate all. The message says
+so when every font was already in the library, or when the folder has none.
+
 ### Command palette and status bar
 
 **Ctrl/⌘+Shift+P** opens the command palette, as in Zed. It covers every

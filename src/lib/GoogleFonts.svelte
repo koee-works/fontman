@@ -22,6 +22,7 @@
     sortItems,
   } from './query';
   import { QueryState } from './query-state.svelte';
+  import { notify, type NoticeAction } from './notices.svelte';
   import { ago } from './time';
   import VirtualList from './VirtualList.svelte';
   import ActiveToggle from './ui/ActiveToggle.svelte';
@@ -43,6 +44,8 @@
     onOpenSettings: () => void;
     /** Called after downloads so the library list picks up the new fonts. */
     onDownloaded: () => Promise<void> | void;
+    /** Styles a download switched on: remembers them, and gives the button that undoes it. */
+    onActivated: (ids: string[]) => NoticeAction;
     /** The library, to show whether downloaded families are active. */
     library: FamilySummary[];
     busy: boolean;
@@ -57,6 +60,7 @@
     keySaved,
     onOpenSettings,
     onDownloaded,
+    onActivated,
     library,
     busy,
     onToggleFamily,
@@ -72,7 +76,6 @@
   let query = $state('');
   let working = $state.raw(new Map<string, 'download' | 'activate' | 'update'>());
   let progress = $state<DownloadProgress | null>(null);
-  let notice = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
   /** Families opened to show a waterfall and the alphabet. */
   let opened = $state.raw(new Set<string>());
 
@@ -156,31 +159,37 @@
       (name) => catalog?.families.find((f) => f.family === name)?.status === 'update',
     );
     setWorking(families, isUpdate ? 'update' : activate ? 'activate' : 'download');
-    notice = null;
+    const activeIds = () => library.flatMap((f) => f.faces.filter((x) => !x.installed && x.active).map((x) => x.id));
+    const before = new Set(activeIds());
     try {
       const results = await api.googleDownload(families, activate);
       const ok = results.filter((r) => r.ok).map((r) => r.family);
       const failed = results.filter((r) => !r.ok);
       await load();
       await onDownloaded();
+      // `library` is fresh again: what's newly active came from this download.
+      const newlyOn = activate ? activeIds().filter((id) => !before.has(id)) : [];
+      const action = newlyOn.length ? onActivated(newlyOn) : undefined;
       const what = ok.length === 1 ? ok[0] : `${ok.length} families`;
       if (failed.length) {
-        notice = {
+        notify({
           tone: 'error',
           text: `${failed[0]!.family}: ${failed[0]!.error}${failed.length > 1 ? ` (and ${failed.length - 1} more)` : ''}`,
-        };
+          action,
+        });
       } else if (ok.length) {
-        notice = {
+        notify({
           tone: 'info',
           text: isUpdate
             ? `Updated ${what}.`
             : activate
               ? `Downloaded and activated ${what}. Apps opened from now on can use ${ok.length === 1 ? 'it' : 'them'}.`
               : `Downloaded ${what} to your library. Switch ${ok.length === 1 ? 'it' : 'them'} on here or in My library.`,
-        };
+          action,
+        });
       }
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       setWorking(families, null);
       progress = null;
@@ -360,9 +369,6 @@
           <Button size="sm" variant="ghost" onclick={() => (query = '')}>Clear search</Button>
         {/snippet}
       </Callout>
-    {/if}
-    {#if notice}
-      <Callout tone={notice.tone} onDismiss={() => (notice = null)}>{notice.text}</Callout>
     {/if}
     {#if progress && progress.total > 1 && progress.done < progress.total}
       <Callout>Downloading {progress.family}, {progress.done + 1} of {progress.total}</Callout>

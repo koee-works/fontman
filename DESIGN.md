@@ -151,7 +151,8 @@ Radius grows with element size, so nested shapes stay concentric.
 | `CollectionMenu` | Bits `DropdownMenu` | Adding styles to collections. A tick means all of them are in that collection, a dash means some. The trigger's bookmark is filled when they're in any |
 | `ConfirmDialog` | Bits `AlertDialog` | Anything that can't be undone. The confirm button names the action ("Remove folder"), never "OK" |
 | `PromptDialog` | Bits `Dialog` | Naming something: a new collection, a pairing, a rename. Errors (an empty or taken name) appear under the field and the dialog stays open |
-| `Callout` | | Status for a region: what happened and what to do next. `bar` spans a region; `box` sits inside a panel. Errors are announced to screen readers |
+| `Notices` | | What just happened, on any screen: call `notify()`. Floats over the foot of the main pane, so nothing moves. Passing messages leave after 6 seconds, or 12 with an action, and wait while pointed at or focused; problems stay until dismissed, and neither replaces the other |
+| `Callout` | | A standing condition of a region: what happened and what to do next. `bar` spans a region; `box` sits inside a panel. Errors are announced to screen readers |
 | `SearchField` | native `<input>` | Search, with a clear button |
 | `FontPicker` | Bits `Combobox` | Choosing a family from the whole library by typing; matches preview in their own typeface, capped at 60 so it stays instant |
 | `FamilyCard` | | A family in the grid view: two-line specimen, then checkbox, on/off toggle, name and meta |
@@ -189,6 +190,13 @@ which has a proper tooltip.
   keeps the files on disk; removing the API key keeps downloaded fonts.
 - **Feedback** names the result: "Rescanned big: 10,220 files read",
   "Downloaded Inter to your library".
+- **One place for messages.** Results and errors go through `notify()`, never a
+  bar inserted above a list: inserted bars push rows out from under the pointer,
+  and are lost when the screen changes.
+- **Turning fonts on or off can be undone**, singly or in bulk, from the message
+  or with Ctrl/⌘+Z. Undo leaves alone any style switched again since.
+- **Adding a folder shows what it brought in**, in a view of just those fonts,
+  with any earlier search and filters cleared.
 - **Empty states** say what to do and offer the action.
 - **Revealed controls**, such as a folder's ⋯ menu, appear on hover or keyboard
   focus, and are always visible on touch screens.

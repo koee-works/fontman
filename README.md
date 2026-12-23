@@ -141,6 +141,9 @@ choose light, dark or follow your system, pick a theme, set the spacing to conde
 regular or comfortable, and turn motion off or down.
 The command palette (Ctrl+Shift+P, or ⌘+Shift+P) runs any action by name.
 
+Turned the wrong fonts on or off? Choose **Undo** in the message, or press Ctrl+Z (⌘+Z on
+a Mac).
+
 ![The same library in dark mode](docs/screenshots/dark.png)
 
 Font Manager comes with the One, Ayu and Gruvbox themes. To add more, import a

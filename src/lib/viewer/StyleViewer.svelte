@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { api, type FamilySummary, type Pairing } from '../api';
   import Button from '../ui/Button.svelte';
-  import Callout from '../ui/Callout.svelte';
+  import { notify } from '../notices.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
   import ConfirmDialog from '../ui/ConfirmDialog.svelte';
   import FontPicker from '../ui/FontPicker.svelte';
@@ -39,10 +39,8 @@
     viewer.save();
   });
 
-  let notice = $state<{ tone: 'info' | 'warning' | 'error'; text: string } | null>(null);
-
   onMount(() => {
-    viewer.loadPairings().catch((e) => (notice = { tone: 'error', text: `Couldn't load saved pairings: ${e}` }));
+    viewer.loadPairings().catch((e) => (notify({ tone: 'error', text: `Couldn't load saved pairings: ${e}` })));
   });
 
   // Face lookups for both roles.
@@ -112,7 +110,7 @@
       submit: async (name) => {
         try {
           const p = await viewer.savePairing(name, true);
-          notice = { tone: 'info', text: `Saved ${p.name}.` };
+          notify({ tone: 'info', text: `Saved ${p.name}.` });
           return null;
         } catch (e) {
           return String(e);
@@ -126,9 +124,9 @@
     if (!current) return saveAsNew();
     try {
       const p = await viewer.savePairing(current.name, false);
-      notice = { tone: 'info', text: `Saved changes to ${p.name}.` };
+      notify({ tone: 'info', text: `Saved changes to ${p.name}.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     }
   }
 
@@ -151,12 +149,13 @@
 
   function open(p: Pairing) {
     const missing = viewer.openPairing(p, families);
-    notice = missing.length
-      ? {
-          tone: 'warning',
-          text: `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} no longer in your library, so ${p.name} uses another font in ${missing.length === 1 ? 'its place' : 'their place'}.`,
-        }
-      : null;
+    if (missing.length) {
+      const one = missing.length === 1;
+      notify({
+        tone: 'warning',
+        text: `${missing.join(' and ')} ${one ? 'is' : 'are'} no longer in your library, so ${p.name} uses another font in ${one ? 'its place' : 'their place'}.`,
+      });
+    }
   }
 
   async function remove() {
@@ -165,9 +164,9 @@
     try {
       await viewer.deletePairing(p);
       if (compareId === p.id) compareId = null;
-      notice = { tone: 'info', text: `Deleted ${p.name}.` };
+      notify({ tone: 'info', text: `Deleted ${p.name}.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       deleting = null;
     }
@@ -196,20 +195,20 @@
       const ok = document.execCommand('copy');
       area.remove();
       if (!ok) {
-        notice = { tone: 'error', text: "Couldn't copy to the clipboard. Save the CSS as a file instead." };
+        notify({ tone: 'error', text: "Couldn't copy to the clipboard. Save the CSS as a file instead." });
         return;
       }
     }
-    notice = { tone: 'info', text: 'Copied the CSS for this pairing.' };
+    notify({ tone: 'info', text: 'Copied the CSS for this pairing.' });
   }
 
   async function saveFile(kind: 'css' | 'json') {
     const contents = kind === 'css' ? toCss(exportName, s, exportFaces) : toJson(exportName, s, exportFaces);
     try {
       const path = await api.saveTextFile(kind, `${fileStem(exportName)}.${kind}`, contents);
-      if (path) notice = { tone: 'info', text: `Saved ${path}.` };
+      if (path) notify({ tone: 'info', text: `Saved ${path}.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     }
   }
 
@@ -312,10 +311,6 @@
         ]}
       />
     </div>
-
-    {#if notice}
-      <Callout tone={notice.tone} onDismiss={() => (notice = null)}>{notice.text}</Callout>
-    {/if}
 
     <div class="pages" class:split={comparing}>
       <div class="column">

@@ -4,7 +4,7 @@
   import { api, type DuplicateCopy, type DuplicateGroup } from './api';
   import VirtualList from './VirtualList.svelte';
   import Button from './ui/Button.svelte';
-  import Callout from './ui/Callout.svelte';
+  import { notify } from './notices.svelte';
   import ConfirmDialog from './ui/ConfirmDialog.svelte';
   import Icon from './ui/Icon.svelte';
   import IconButton from './ui/IconButton.svelte';
@@ -18,7 +18,6 @@
   let { onChanged }: Props = $props();
 
   let groups = $state.raw<DuplicateGroup[] | null>(null);
-  let notice = $state<{ tone: 'info' | 'warning' | 'error'; text: string } | null>(null);
   let busy = $state(false);
   let confirmAll = $state(false);
 
@@ -28,7 +27,7 @@
     try {
       groups = await api.duplicateGroups();
     } catch (e) {
-      notice = { tone: 'error', text: `Couldn't list duplicate files: ${e}` };
+      notify({ tone: 'error', text: `Couldn't list duplicate files: ${e}` });
       groups = [];
     }
   }
@@ -80,17 +79,17 @@
       const kept = failed.length
         ? ` ${plural(failed.length, 'copy was', 'copies were')} kept: ${failed[0]!.error}`
         : '';
-      notice = { tone: failed.length ? (ok.length ? 'warning' : 'error') : 'info', text: (done + kept).trim() };
+      notify({ tone: failed.length ? (ok.length ? 'warning' : 'error') : 'info', text: (done + kept).trim() });
       if (ok.length) onChanged();
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       busy = false;
     }
   }
 
   function reveal(path: string) {
-    revealItemInDir(path).catch((e) => (notice = { tone: 'error', text: `Couldn't open the folder: ${e}` }));
+    revealItemInDir(path).catch((e) => (notify({ tone: 'error', text: `Couldn't open the folder: ${e}` })));
   }
 
   const estimate = (g: DuplicateGroup) => 16 + 58 + g.copies.length * 44 + 12;
@@ -112,10 +111,6 @@
       </Button>
     {/if}
   </header>
-
-  {#if notice}
-    <Callout tone={notice.tone} onDismiss={() => (notice = null)}>{notice.text}</Callout>
-  {/if}
 
   {#if groups === null}
     <p class="empty">Looking for duplicate files…</p>

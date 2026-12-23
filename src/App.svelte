@@ -36,6 +36,8 @@
   import { forgetFailed, loadStats, setFaceSizes } from './lib/fonts';
   import Button from './lib/ui/Button.svelte';
   import Callout from './lib/ui/Callout.svelte';
+  import Notices from './lib/ui/Notices.svelte';
+  import { notify, type NoticeAction } from './lib/notices.svelte';
   import ConfirmDialog from './lib/ui/ConfirmDialog.svelte';
   import PromptDialog from './lib/ui/PromptDialog.svelte';
   import CollectionMenu from './lib/ui/CollectionMenu.svelte';
@@ -72,7 +74,7 @@
     type ParsedQuery,
   } from './lib/query';
 
-  type Filter = 'all' | 'library' | 'active' | 'variable' | 'conflicts' | 'installed' | 'collection' | 'tag';
+  type Filter = 'all' | 'library' | 'active' | 'variable' | 'conflicts' | 'installed' | 'collection' | 'tag' | 'added';
   type View = 'library' | 'google' | 'viewer' | 'duplicates' | 'compare';
 
   let view = $state<View>('library');
@@ -360,9 +362,9 @@
   async function copyFamilyName(f: FamilySummary) {
     try {
       await navigator.clipboard.writeText(f.name);
-      notice = { tone: 'info', text: `Copied “${f.name}”.` };
+      notify({ tone: 'info', text: `Copied “${f.name}”.` });
     } catch {
-      notice = { tone: 'error', text: "Couldn't copy to the clipboard." };
+      notify({ tone: 'error', text: "Couldn't copy to the clipboard." });
     }
   }
 
@@ -370,7 +372,7 @@
     try {
       reveal((await api.faceDetail(f.representative)).filePath);
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     }
   }
 
@@ -385,7 +387,6 @@
   let scanning = $state<string | null>(null);
   let progress = $state<ScanProgress | null>(null);
   let busy = $state(false);
-  let notice = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
   let searchInput = $state<HTMLInputElement>();
   let removing = $state<RootInfo | null>(null);
   let confirmOpen = $state(false);
@@ -397,6 +398,9 @@
   const currentCollection = $derived(
     filter === 'collection' ? collections.find((c) => c.id === collectionId) : undefined,
   );
+  /** The fonts the last added folder brought in, when `filter` is 'added'. */
+  let added = $state.raw<{ folder: string; faceIds: string[] } | null>(null);
+  const currentAdded = $derived(filter === 'added' ? added : null);
   const familyByName = $derived(new Map(families.map((f) => [f.name, f])));
   const currentTag = $derived(filter === 'tag' ? tags.find((t) => t.id === tagId) : undefined);
   /** Tag names by lowercased family name. */
@@ -424,13 +428,14 @@
     installed: families.filter((f) => f.installed).length,
     collection: 0,
     tag: 0,
+    added: 0,
   });
 
   /**
    * A collection holds styles, not families: each family is narrowed to its
    * member styles, so its toggle and specimen act on those alone.
    */
-  function inCollection(c: Collection | undefined, q: ParsedQuery): FamilySummary[] {
+  function inCollection(c: { faceIds: string[] } | null | undefined, q: ParsedQuery): FamilySummary[] {
     if (!c) return [];
     const members = new Set(c.faceIds);
     const out: FamilySummary[] = [];
@@ -487,6 +492,7 @@
 
   function scope(q: ParsedQuery): FamilySummary[] {
     if (filter === 'collection') return inCollection(currentCollection, q);
+    if (filter === 'added') return inCollection(currentAdded, q);
     const tagged = currentTag ? new Set(currentTag.families) : null;
     return families.filter((f) => {
       if (!matches(f, q)) return false;
@@ -560,8 +566,14 @@
     await scan(inside ? folder : undefined);
   };
 
-  async function scan(folder?: string): Promise<ScanSummary | null> {
-    if (scanning !== null) return null;
+  function scan(folder?: string): Promise<ScanSummary | null> {
+    if (scanning !== null) return Promise.resolve(null);
+    return (scanRun = runScan(folder));
+  }
+  /** The latest scan, for work that has to wait its turn. */
+  let scanRun: Promise<unknown> = Promise.resolve();
+
+  async function runScan(folder?: string): Promise<ScanSummary | null> {
     scanning = folder ?? '';
     progress = null;
     try {
@@ -569,14 +581,14 @@
       if (r.filesParsed > 0 || r.removed > 0 || r.filesRemoved > 0) await refresh();
       else status = await api.libraryStatus();
       if (r.failures.length) {
-        notice = {
+        notify({
           tone: 'error',
           text: `${r.failures.length} ${r.failures.length === 1 ? 'file' : 'files'} could not be read, for example ${r.failures[0]!.path}: ${r.failures[0]!.error}`,
-        };
+        });
       }
       return r;
     } catch (e) {
-      notice = { tone: 'error', text: `Scan failed: ${e}` };
+      notify({ tone: 'error', text: `Scan failed: ${e}` });
       return null;
     } finally {
       scanning = null;
@@ -591,10 +603,10 @@
   async function rescanFolder(path: string, name = folderName(path)) {
     const r = await scan(path);
     if (r && !r.failures.length) {
-      notice = {
+      notify({
         tone: 'info',
         text: `Rescanned ${name}: ${r.filesParsed.toLocaleString()} ${r.filesParsed === 1 ? 'file' : 'files'} read${r.removed ? `, ${r.removed.toLocaleString()} missing ${r.removed === 1 ? 'style' : 'styles'} removed` : ''}.`,
-      };
+      });
     }
   }
 
@@ -607,10 +619,10 @@
       read += r.filesParsed;
       removed += r.removed;
     }
-    notice = {
+    notify({
       tone: 'info',
       text: `Rescanned system fonts: ${read.toLocaleString()} files read${removed ? `, ${removed} missing styles removed` : ''}.`,
-    };
+    });
   }
 
   async function pickAndRescan() {
@@ -623,17 +635,59 @@
     if (typeof picked === 'string') await rescanFolder(picked);
   }
 
+  /**
+   * Add a folder and show what it brought in. The library opens at once, with
+   * nothing left over from an earlier search or filter to hide the new fonts;
+   * they get a view of their own when the scan is done.
+   */
   async function addFolder() {
     const picked = await open({ directory: true, multiple: false, title: 'Add a font folder' });
     if (typeof picked !== 'string') return;
+    const name = folderName(picked);
     try {
+      // A scan already running, such as the one at startup, would refuse this one.
+      while (scanning !== null) await scanRun;
+      const before = new Set(families.flatMap((f) => f.faces.map((x) => x.id)));
       await api.addRoot(picked);
-      filter = 'library';
-      await scan(picked);
+      query = '';
+      libQuery.clear();
+      go('library');
+      const r = await scan(picked);
+      if (!r) return;
+
+      const faceIds = families.flatMap((f) => f.faces.filter((x) => !before.has(x.id)).map((x) => x.id));
+      if (!faceIds.length) {
+        notify({
+          tone: 'info',
+          text: r.facesIndexed
+            ? `Added ${name}. Every font in it was already in your library.`
+            : `Added ${name}, but found no fonts in it. Font Manager looks for .ttf, .otf, .ttc and .otc files.`,
+        });
+        return;
+      }
+      added = { folder: name, faceIds };
+      // Someone who has moved on during a long scan isn't pulled back.
+      const waiting = view === 'library' && filter === 'library' && !query;
+      if (waiting) go('added');
+      const inFamilies = families.filter((f) => f.faces.some((x) => !before.has(x.id))).length;
+      notify({
+        tone: 'info',
+        text: `Added ${count(faceIds.length, 'style')} in ${count(inFamilies, 'family', 'families')} from ${name}.`,
+        action: waiting ? undefined : { label: 'Show them', run: () => showAdded() },
+      });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     }
   }
+
+  function showAdded() {
+    query = '';
+    libQuery.clear();
+    go('added');
+  }
+
+  /** "1 style", "1,204 styles". */
+  const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
   /** Family state as its on/off toggle shows it: library faces only. */
   function activationOf(faces: FaceSummary[]): FamilyActivation {
@@ -643,7 +697,49 @@
     return on === 0 ? 'none' : on === lib.length ? 'all' : 'partial';
   }
 
-  async function setActive(ids: string[], active: boolean) {
+  // -- Undo --------------------------------------------------------------------
+  // Every change to what's active can be undone, from its message or with
+  // Ctrl/⌘+Z, latest first. Kept for the session.
+
+  interface Change {
+    ids: string[];
+    active: boolean;
+  }
+  const UNDO_LIMIT = 50;
+  let changes = $state.raw<Change[]>([]);
+
+  /** Remember a change, and the button that takes it back. */
+  function undoable(ids: string[], active: boolean): NoticeAction {
+    const change = { ids, active };
+    changes = [...changes, change].slice(-UNDO_LIMIT);
+    return { label: 'Undo', shortcut: `Undo (${keys('Z')})`, run: () => undo(change) };
+  }
+
+  async function undo(change = changes[changes.length - 1]) {
+    if (!change || busy) return;
+    changes = changes.filter((c) => c !== change);
+    // Only what's still as the change left it: styles since switched by hand,
+    // or gone from the library, are left alone.
+    const ids = new Set(change.ids);
+    const back = families.flatMap((f) =>
+      f.faces.filter((x) => ids.has(x.id) && !x.installed && x.active === change.active).map((x) => x.id),
+    );
+    if (back.length) await setActive(back, !change.active, true);
+    else notify({ tone: 'info', topic: 'activation', text: 'Nothing to undo: those fonts have changed since.' });
+  }
+
+  /** "Inter Bold", "Inter (18 styles)", "3 styles of Inter" or "40 styles in 6 families". */
+  function describeFaces(ids: string[]): string {
+    const wanted = new Set(ids);
+    const hit = families.filter((f) => f.faces.some((x) => wanted.has(x.id)));
+    const f = hit[0];
+    if (!f || hit.length > 1) return `${count(ids.length, 'style')} in ${count(hit.length, 'family', 'families')}`;
+    if (ids.length === 1) return `${f.name} ${f.faces.find((x) => wanted.has(x.id))!.subfamily}`;
+    const whole = f.faces.filter((x) => !x.installed).length === ids.length;
+    return whole ? `${f.name} (${count(ids.length, 'style')})` : `${count(ids.length, 'style')} of ${f.name}`;
+  }
+
+  async function setActive(ids: string[], active: boolean, undoing = false) {
     if (!ids.length) return;
     const t0 = performance.now();
     busy = true;
@@ -660,18 +756,28 @@
       });
 
       const failed = results.filter((r) => !r.ok);
+      const changed = results.filter((r) => r.ok).map((r) => r.id);
+      const action = changed.length && !undoing ? undoable(changed, active) : undefined;
       if (failed.length) {
-        notice = {
+        notify({
           tone: 'error',
+          topic: 'activation',
           text: `${failed.length} of ${results.length} ${active ? 'could not be activated' : 'could not be deactivated'}: ${failed[0]!.error}`,
-        };
-      } else if (active) {
-        notice = {
-          tone: 'info',
-          text: `Activated ${ids.length} ${ids.length === 1 ? 'style' : 'styles'}. Apps already open may need a restart to see ${ids.length === 1 ? 'it' : 'them'}.`,
-        };
+          action,
+        });
       } else {
-        notice = null;
+        const what = describeFaces(changed);
+        const restart = active
+          ? ` Apps already open may need a restart to see ${changed.length === 1 ? 'it' : 'them'}.`
+          : '';
+        notify({
+          tone: 'info',
+          topic: 'activation',
+          text: undoing
+            ? `Undone. ${what} ${/^\d/.test(what) ? 'are' : 'is'} ${active ? 'active' : 'inactive'} again.`
+            : `${active ? 'Activated' : 'Deactivated'} ${what}.${restart}`,
+          action,
+        });
       }
 
       const [st, cf] = await Promise.all([api.libraryStatus(), api.conflicts()]);
@@ -679,7 +785,7 @@
       conflicts = cf;
       if (detail && done.has(detail.faceId)) detail = { ...detail, active };
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       busy = false;
     }
@@ -700,7 +806,7 @@
     try {
       detail = await api.faceDetail(faceId);
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     }
   }
 
@@ -722,19 +828,20 @@
     try {
       const n = await api.removeRoot(root.path);
       await refresh();
-      notice = {
+      if (filter === 'added') filter = 'library';
+      notify({
         tone: 'info',
         text: `Removed ${folderName(root.path)} from your library${n ? `; ${n.toLocaleString()} ${n === 1 ? 'style' : 'styles'} no longer listed` : ''}. The files are still on disk.`,
-      };
+      });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       removing = null;
     }
   }
 
   function reveal(path: string) {
-    revealItemInDir(path).catch((e) => (notice = { tone: 'error', text: `Couldn't open the folder: ${e}` }));
+    revealItemInDir(path).catch((e) => (notify({ tone: 'error', text: `Couldn't open the folder: ${e}` })));
   }
 
   // -- Collections -----------------------------------------------------------
@@ -756,9 +863,9 @@
     try {
       const updated = await api.setCollectionMembers(c.id, faceIds, member);
       collections = collections.map((x) => (x.id === c.id ? updated : x));
-      notice = { tone: 'info', text: member ? `Added ${what} to ${c.name}.` : `Removed ${what} from ${c.name}.` };
+      notify({ tone: 'info', text: member ? `Added ${what} to ${c.name}.` : `Removed ${what} from ${c.name}.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
       collections = await api.listCollections().catch(() => collections);
     }
   }
@@ -790,7 +897,7 @@
         try {
           const c = await api.createCollection(name, faceIds);
           collections = [...collections, c].sort(byName);
-          if (what) notice = { tone: 'info', text: `Added ${what} to ${c.name}.` };
+          if (what) notify({ tone: 'info', text: `Added ${what} to ${c.name}.` });
           else showCollection(c);
           return null;
         } catch (e) {
@@ -830,16 +937,16 @@
         filter = 'all';
         collectionId = null;
       }
-      notice = { tone: 'info', text: `Deleted the collection ${c.name}. Its fonts are still in your library.` };
+      notify({ tone: 'info', text: `Deleted the collection ${c.name}. Its fonts are still in your library.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       deletingCollection = null;
     }
   }
 
-  /** Library faces in a collection that a switch would change. */
-  function switchable(c: Collection, active: boolean): string[] {
+  /** Library faces in a collection, or any set of styles, that a switch would change. */
+  function switchable(c: { faceIds: string[] }, active: boolean): string[] {
     const members = new Set(c.faceIds);
     return families.flatMap((f) =>
       f.faces.filter((x) => members.has(x.id) && !x.installed && x.active !== active).map((x) => x.id),
@@ -924,9 +1031,9 @@
     try {
       const updated = await api.setTagFamilies(t.id, families, tagged);
       tags = tags.map((x) => (x.id === t.id ? updated : x));
-      notice = { tone: 'info', text: tagged ? `Added the tag ${t.name} to ${what}.` : `Removed the tag ${t.name} from ${what}.` };
+      notify({ tone: 'info', text: tagged ? `Added the tag ${t.name} to ${what}.` : `Removed the tag ${t.name} from ${what}.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
       tags = await api.listTags().catch(() => tags);
     }
   }
@@ -936,7 +1043,7 @@
     try {
       const t = await api.createTag(name, families);
       tags = [...tags, t].sort(tagByName);
-      if (families.length) notice = { tone: 'info', text: `Added the tag ${t.name} to ${what}.` };
+      if (families.length) notify({ tone: 'info', text: `Added the tag ${t.name} to ${what}.` });
       // From the sidebar, show the new tag; from Settings, stay put.
       else if (!settingsOpen) showTag(t);
       return null;
@@ -998,9 +1105,9 @@
         filter = 'all';
         tagId = null;
       }
-      notice = { tone: 'info', text: `Deleted the tag ${t.name}. Its families are untouched.` };
+      notify({ tone: 'info', text: `Deleted the tag ${t.name}. Its families are untouched.` });
     } catch (e) {
-      notice = { tone: 'error', text: String(e) };
+      notify({ tone: 'error', text: String(e) });
     } finally {
       deletingTag = null;
     }
@@ -1051,6 +1158,9 @@
   const clearSelection = () => (selectedFaces = new Set());
   /** Every style shown in the current view. */
   const selectShown = () => selectFaces(shown.flatMap((f) => f.faces.map((x) => x.id)), true);
+
+  /** The floating bar's height, which messages sit above. */
+  let selectionHeight = $state(0);
 
   /** The selection resolved against the library: faces that exist, by family. */
   const selection = $derived.by(() => {
@@ -1138,10 +1248,11 @@
           await api.setWatching(!status!.watch.enabled);
           status = await api.libraryStatus();
         } catch (e) {
-          notice = { tone: 'error', text: String(e) };
+          notify({ tone: 'error', text: String(e) });
         }
       },
     });
+    add(changes.length > 0 && { id: 'edit.undo', group: 'Library', title: 'Undo the last activation change', keywords: 'activate deactivate revert', shortcut: keys('Z'), run: () => undo() });
     // Selection
     add(view === 'library' && { id: 'select.all', group: 'Selection', title: 'Select everything shown', shortcut: keys('A'), run: selectShown });
     if (selection.faces.length) {
@@ -1245,6 +1356,11 @@
       e.preventDefault();
       view = 'library';
       queueMicrotask(() => searchInput?.focus());
+    } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
+      // Behind an open dialog the change would be out of sight.
+      if (!changes.length || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      e.preventDefault();
+      undo();
     } else if (mod && e.key === ',') {
       e.preventDefault();
       settingsOpen = true;
@@ -1272,10 +1388,10 @@
     updates.init().then(() => {
       const i = updates.info;
       if (i?.updatedFrom) {
-        notice = {
+        notify({
           tone: 'info',
           text: `Updated to ${i.version}${i.updatedFrom === 'earlier' ? '' : ` from ${i.updatedFrom}`}. Your library and settings were kept, and backed up first.`,
-        };
+        });
       }
     });
     const unlisten = listen<ScanProgress>('scan-progress', (e) => (progress = e.payload));
@@ -1291,7 +1407,7 @@
             ? `${c.filesRemoved.toLocaleString()} ${c.filesRemoved === 1 ? 'file' : 'files'} removed`
             : '',
       ].filter(Boolean);
-      if (scanning === null) notice = { tone: 'info', text: `Your folders changed: ${parts.join(', ')}.` };
+      if (scanning === null) notify({ tone: 'info', text: `Your folders changed: ${parts.join(', ')}.` });
     });
     api.googleSettings().then((g) => (googleKeySaved = g.keySaved)).catch(() => {});
     // Imported themes live in the app's data folder; the chosen ones are
@@ -1597,6 +1713,7 @@
         keySaved={googleKeySaved}
         onOpenSettings={() => (settingsOpen = true)}
         onDownloaded={refresh}
+        onActivated={(ids) => undoable(ids, true)}
         library={families}
         {busy}
         onToggleFamily={toggleFamily}
@@ -1645,10 +1762,6 @@
         </Callout>
       {/if}
 
-      {#if notice}
-        <Callout tone={notice.tone} onDismiss={() => (notice = null)}>{notice.text}</Callout>
-      {/if}
-
       {#if currentCollection}
         {@const c = currentCollection}
         {@const on = switchable(c, true)}
@@ -1674,6 +1787,22 @@
         </div>
       {/if}
 
+      {#if currentAdded}
+        {@const on = switchable(currentAdded, true)}
+        <div class="collection-bar">
+          <Icon name="folder-plus" />
+          <h2>Added from {currentAdded.folder}</h2>
+          <span class="collection-meta">{count(currentAdded.faceIds.length, 'style')}</span>
+          <span class="spacer"></span>
+          <Button size="sm" variant="ghost" onclick={() => go('library')}>Show all of My library</Button>
+          {#if on.length}
+            <Button size="sm" variant="solid" tone="accent" disabled={busy} onclick={() => setActive(on, true)}>
+              Activate all
+            </Button>
+          {/if}
+        </div>
+      {/if}
+
       {#if currentTag}
         {@const t = currentTag}
         <div class="collection-bar">
@@ -1688,7 +1817,7 @@
       {/if}
 
       {#if selection.faces.length}
-        <div class="selection-bar" role="region" aria-label="Selection">
+        <div class="selection-bar" role="region" aria-label="Selection" bind:offsetHeight={selectionHeight}>
           <Checkbox
             checked={allShownSelected}
             indeterminate={!allShownSelected}
@@ -1905,6 +2034,11 @@
       {/if}
     {/if}
   </main>
+
+  <!-- Outside the main pane, so messages show whichever screen is open. -->
+  <div class="notice-slot">
+    <Notices lift={view === 'library' && selection.faces.length ? selectionHeight + 8 : 0} />
+  </div>
 
   {#if detail && view === 'library'}
     <div class="inspector-slot" transition:drawer={{ edge: 'right' }}>
@@ -2141,6 +2275,17 @@
   .app > main {
     grid-column: 2;
     grid-row: 1;
+  }
+  /* Over the foot of the main pane, above the outlines panel when it's open. */
+  .notice-slot {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: end;
+    justify-self: center;
+    min-width: 0;
+    max-width: 100%;
+    z-index: var(--z-notice);
+    pointer-events: none;
   }
   .panel-slot {
     grid-column: 2;
