@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  // The search and the opened families, kept while the app runs so that
+  // leaving Google Fonts and coming back finds it as it was.
+  let keptQuery = '';
+  let keptOpened = new Set<string>();
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import { listen } from '@tauri-apps/api/event';
@@ -73,11 +80,17 @@
   let catalog = $state.raw<CatalogView | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
-  let query = $state('');
+  let query = $state(keptQuery);
+  $effect(() => {
+    keptQuery = query;
+  });
   let working = $state.raw(new Map<string, 'download' | 'activate' | 'update'>());
   let progress = $state<DownloadProgress | null>(null);
   /** Families opened to show a waterfall and the alphabet. */
-  let opened = $state.raw(new Set<string>());
+  let opened = $state.raw(keptOpened);
+  $effect(() => {
+    keptOpened = opened;
+  });
 
   // -- The library, for activation -------------------------------------------
 
@@ -401,6 +414,7 @@
             items={shown}
             key={(f) => f.family}
             estimate={(f) => (opened.has(f.family) ? 640 : 40 + size * 1.25)}
+            remember="google"
             resetScroll={resetKey}
             resetMeasure={`${size}|${typed}`}
             label="Google Fonts families"
@@ -434,6 +448,7 @@
             items={gridRows}
             key={(r) => `${columns}:${r.key}`}
             estimate={() => GRID_GAP + 2 + 28 + size * 2.4 + 1 + 24 + 44}
+            remember="google"
             resetScroll={resetKey}
             resetMeasure={`${size}|${columns}|${typed}`}
             label="Google Fonts families"

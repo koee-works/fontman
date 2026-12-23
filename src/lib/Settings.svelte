@@ -32,6 +32,8 @@
     onRenameTag: (t: Tag) => void;
     onDeleteTag: (t: Tag) => void;
     onTagsChanged: () => void;
+    /** Close Settings and open the Google Fonts screen. */
+    onBrowseGoogle: () => void;
     /** The page shown; the app opens About to show an update. */
     page?: Page;
   }
@@ -43,6 +45,7 @@
     onRenameTag,
     onDeleteTag,
     onTagsChanged,
+    onBrowseGoogle,
     page = $bindable('appearance'),
   }: Props = $props();
 
@@ -419,6 +422,7 @@
             </p>
           </div>
           <div class="actions">
+            <Button variant="solid" tone="accent" icon="globe" onclick={onBrowseGoogle}>Browse Google Fonts</Button>
             <Button onclick={startReplace}>Replace key</Button>
             <Button tone="danger" icon="trash" onclick={() => (confirmRemove = true)}>
               Remove key

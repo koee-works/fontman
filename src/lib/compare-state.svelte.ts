@@ -32,6 +32,8 @@ function load(): Saved {
 
 class CompareState {
   s = $state<Saved>(load());
+  /** Set when Compare opens from one font: ask for the second. */
+  askSecond = $state(false);
   /** Families from the saved comparison that are no longer in the library, to say so once. */
   replaced = $state<string[]>([]);
 
@@ -43,14 +45,27 @@ class CompareState {
     }
   }
 
+  /**
+   * Pick a style for a side. The two sides are never the same style: picking
+   * the other side's style moves that side to what this one showed.
+   */
   set(side: Side, pick: Pick) {
+    const other: Side = side === 'left' ? 'right' : 'left';
+    const before = this.s[side];
     this.s[side] = pick;
+    // Nothing to move there: `resolve` finds another style.
+    if (this.s[other]?.faceId === pick.faceId) this.s[other] = before?.faceId === pick.faceId ? null : before;
     this.save();
   }
 
-  /** Pick a family for a side, at the style nearest the other side's weight. */
+  /**
+   * Pick a family for a side, at the style nearest the other side's weight,
+   * or the next nearest when the other side already shows that one.
+   */
   setFamily(side: Side, fam: FamilySummary, nearWeight = 400) {
-    const face = faceNear(fam.faces, nearWeight) ?? fam.faces[0];
+    const taken = this.s[side === 'left' ? 'right' : 'left']?.faceId;
+    const free = fam.faces.filter((x) => x.id !== taken);
+    const face = faceNear(free, nearWeight) ?? fam.faces[0];
     if (face) this.set(side, { family: fam.name, faceId: face.id });
   }
 
@@ -74,7 +89,8 @@ class CompareState {
       const fam = families[0];
       this.s.left = preferred ?? (fam && fam.faces[0] ? { family: fam.name, faceId: fam.faces[0].id } : null);
     }
-    if (!exists(this.s.right) && this.s.left) {
+    const same = this.s.right?.faceId === this.s.left?.faceId;
+    if ((same || !exists(this.s.right)) && this.s.left) {
       const leftFam = families.find((f) => f.name === this.s.left!.family);
       const other = leftFam?.faces.find((x) => x.id !== this.s.left!.faceId);
       const next = families.find((f) => f.name !== this.s.left!.family);

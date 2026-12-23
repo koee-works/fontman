@@ -24,8 +24,11 @@
     families: FamilySummary[];
     /** Used when a saved font no longer exists: the family open in the inspector. */
     fallback?: FamilySummary;
+    /** Where Back goes, such as "All fonts". */
+    backTo: string;
+    onBack: () => void;
   }
-  let { families, fallback }: Props = $props();
+  let { families, fallback, backTo, onBack }: Props = $props();
 
   const s = $derived(viewer.s);
 
@@ -240,6 +243,7 @@
 <div class="viewer">
   <section class="page-wrap" aria-label="Preview">
     <div class="toolbar">
+      <Button size="sm" variant="ghost" icon="back" title="Back to {backTo}" onclick={onBack}>Back</Button>
       <DropdownMenu.Root>
         <DropdownMenu.Trigger class="pairing-btn" aria-label="Pairing: {title}{edited ? ', edited' : ''}">
           <span class="pairing-name">{title}</span>

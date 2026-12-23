@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { open } from '@tauri-apps/plugin-dialog';
   import { revealItemInDir } from '@tauri-apps/plugin-opener';
   import { Tooltip } from 'bits-ui';
@@ -25,7 +25,7 @@
   import type { Role } from './lib/viewer/model';
   import Segmented from './lib/ui/Segmented.svelte';
   import Inspector from './lib/Inspector.svelte';
-  import VirtualList from './lib/VirtualList.svelte';
+  import VirtualList, { forgetPlace } from './lib/VirtualList.svelte';
   import SampleField from './lib/ui/SampleField.svelte';
   import { clearIssues, issueActions } from './lib/face-health.svelte';
   import Settings, { type SettingsPage } from './lib/Settings.svelte';
@@ -78,6 +78,11 @@
   type View = 'library' | 'google' | 'viewer' | 'duplicates' | 'compare';
 
   let view = $state<View>('library');
+  /** Where Back goes from Compare and the style viewer. */
+  let browsing = $state<'library' | 'google'>('library');
+  $effect(() => {
+    if (view === 'library' || view === 'google') browsing = view;
+  });
   let settingsOpen = $state(false);
   let settingsPage = $state<SettingsPage>('appearance');
   function openSettings(page?: SettingsPage) {
@@ -340,6 +345,7 @@
   function compareOpen() {
     if (!detail || !detailFamily) return;
     compare.set('left', { family: detailFamily.name, faceId: detail.faceId });
+    compare.askSecond = true;
     view = 'compare';
   }
 
@@ -350,6 +356,7 @@
     compare.set('left', { family: f.name, faceId: face.id });
     const other = f.faces.find((x) => x.id !== face.id);
     if (other) compare.set('right', { family: f.name, faceId: other.id });
+    else compare.askSecond = true;
     view = 'compare';
   }
 
@@ -1205,6 +1212,48 @@
   const keys = (k: string, shift = false, alt = false) =>
     mac ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${k}` : `Ctrl+${alt ? 'Alt+' : ''}${shift ? 'Shift+' : ''}${k}`;
 
+  const filters: { key: Filter; label: string; icon: IconName }[] = [
+    { key: 'all', label: 'All fonts', icon: 'all-fonts' },
+    { key: 'library', label: 'My library', icon: 'library' },
+    { key: 'active', label: 'Active', icon: 'active' },
+    { key: 'variable', label: 'Variable', icon: 'variable' },
+    { key: 'conflicts', label: 'Name conflicts', icon: 'warning' },
+    { key: 'installed', label: 'Installed', icon: 'system' },
+  ];
+
+  // A list's place is for coming back from another screen. A different filter
+  // or search starts at the top, even by way of one that shows nothing.
+  $effect(() => {
+    void [filter, collectionId, tagId, query];
+    forgetPlace('library');
+  });
+
+  /** What the library is showing, to name where Back goes. */
+  const scopeLabel = $derived(
+    currentCollection?.name ??
+      currentTag?.name ??
+      (currentAdded ? `Added from ${currentAdded.folder}` : (filters.find((f) => f.key === filter)?.label ?? 'All fonts')),
+  );
+  const backTo = $derived(browsing === 'google' ? 'Google Fonts' : scopeLabel);
+  const goBack = () => (view = browsing);
+
+  // The sidebar's search is in view on every screen, and searches the library:
+  // typing in it anywhere shows the results.
+  $effect(() => {
+    if (!query.trim()) return;
+    untrack(() => (view = 'library'));
+  });
+  /** The search box for the screen that's open: Google Fonts has its own. */
+  function focusSearch() {
+    const google = view === 'google' ? document.querySelector<HTMLInputElement>('.google input[type="search"]') : null;
+    if (google) {
+      google.focus();
+      return;
+    }
+    view = 'library';
+    queueMicrotask(() => searchInput?.focus());
+  }
+
   function go(f: Filter) {
     filter = f;
     view = 'library';
@@ -1228,7 +1277,7 @@
     add({ id: 'view.list', group: 'View', title: 'Use list layout', run: () => { setLayout('list'); view = 'library'; } });
     add({ id: 'view.grid', group: 'View', title: 'Use grid layout', keywords: 'cards', run: () => { setLayout('grid'); view = 'library'; } });
     add({ id: 'view.sidebar', group: 'View', title: railOpen ? 'Hide sidebar' : 'Show sidebar', shortcut: keys('B'), run: () => setRail(!railOpen) });
-    add({ id: 'view.search', group: 'View', title: 'Search families', shortcut: keys('F'), run: () => { view = 'library'; setRail(true); queueMicrotask(() => searchInput?.focus()); } });
+    add({ id: 'view.search', group: 'View', title: 'Search your fonts', shortcut: keys('F'), run: () => { view = 'library'; setRail(true); queueMicrotask(() => searchInput?.focus()); } });
     add({ id: 'view.outlines', group: 'View', title: outlineOpen ? 'Hide outlines & metrics' : 'Show outlines & metrics', shortcut: keys('J'), keywords: 'glyph curves points baseline x-height cap height bezier', run: () => setOutlineOpen(!outlineOpen) });
     add(outlineOpen && { id: 'view.outlines-expand', group: 'View', title: outlineWide ? 'Restore outlines panel height' : 'Expand outlines & metrics', run: () => (outlineWide = !outlineWide) });
     add({ id: 'view.inspector', group: 'View', title: inspectorShown ? 'Hide inspector' : 'Show inspector', shortcut: keys('B', false, true), run: toggleInspector });
@@ -1317,6 +1366,8 @@
         group: 'Family',
         title: f.name,
         run: () => {
+          // Show the font asked for, not the place the list was left at.
+          if (view !== 'library') forgetPlace('library');
           view = 'library';
           select(f.representative);
         },
@@ -1349,13 +1400,13 @@
       setRail(!railOpen);
     } else if (mod && e.key.toLowerCase() === 'f') {
       e.preventDefault();
-      if (view !== 'library') view = 'library';
-      if (!railOpen) setRail(true);
-      queueMicrotask(() => searchInput?.focus());
+      if (view !== 'google' && !railOpen) setRail(true);
+      focusSearch();
     } else if (e.key === '/' && !typing && !mod) {
       e.preventDefault();
+      focusSearch();
+    } else if (e.key === 'Enter' && e.target === searchInput && query.trim()) {
       view = 'library';
-      queueMicrotask(() => searchInput?.focus());
     } else if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' && !typing) {
       // Behind an open dialog the change would be out of sight.
       if (!changes.length || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
@@ -1435,15 +1486,6 @@
       unlistenChange.then((f) => f());
     };
   });
-
-  const filters: { key: Filter; label: string; icon: IconName }[] = [
-    { key: 'all', label: 'All fonts', icon: 'all-fonts' },
-    { key: 'library', label: 'My library', icon: 'library' },
-    { key: 'active', label: 'Active', icon: 'active' },
-    { key: 'variable', label: 'Variable', icon: 'variable' },
-    { key: 'conflicts', label: 'Name conflicts', icon: 'warning' },
-    { key: 'installed', label: 'Installed', icon: 'system' },
-  ];
 </script>
 
 <svelte:window onkeydown={onKeydown} bind:innerHeight={windowHeight} />
@@ -1461,7 +1503,7 @@
   {#if railOpen}
   <nav class="rail" aria-label="Main" transition:drawer={{ edge: 'left' }}>
     <div class="rail-search">
-      <SearchField bind:value={query} bind:ref={searchInput} placeholder="Search families" label="Search families" />
+      <SearchField bind:value={query} bind:ref={searchInput} placeholder="Search your fonts" label="Search your fonts" />
     </div>
 
     <!-- Only the middle scrolls: search stays at the top, and the footer and
@@ -1702,16 +1744,18 @@
     {#if view === 'compare'}
       <Compare
         {families}
+        {backTo}
+        onBack={goBack}
         preferred={detail && detailFamily ? { family: detailFamily.name, faceId: detail.faceId } : undefined}
       />
     {:else if view === 'duplicates'}
       <Duplicates onChanged={refresh} />
     {:else if view === 'viewer'}
-      <StyleViewer {families} fallback={detailFamily} />
+      <StyleViewer {families} fallback={detailFamily} {backTo} onBack={goBack} />
     {:else if view === 'google'}
       <GoogleFonts
         keySaved={googleKeySaved}
-        onOpenSettings={() => (settingsOpen = true)}
+        onOpenSettings={() => openSettings('google')}
         onDownloaded={refresh}
         onActivated={(ids) => undoable(ids, true)}
         library={families}
@@ -1907,7 +1951,8 @@
                 items={shown}
                 key={(f) => f.name}
                 estimate={estimateRow}
-                resetScroll={`${filter}|${query}|list|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
+                remember="library"
+                resetScroll={`${filter}|${collectionId}|${tagId}|${query}|list|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
                 resetMeasure={`${size}|${density.current}`}
                 reveal={detailFamily?.name ?? null}
                 label="Font families"
@@ -1938,7 +1983,8 @@
                 items={gridRows}
                 key={(r) => `${columns}:${r.key}`}
                 estimate={estimateGridRow}
-                resetScroll={`${filter}|${query}|grid|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
+                remember="library"
+                resetScroll={`${filter}|${collectionId}|${tagId}|${query}|grid|${JSON.stringify(libQuery.filters)}|${libSort.key}${libSort.dir}`}
                 resetMeasure={`${size}|${columns}|${density.current}`}
                 reveal={gridRevealKey}
                 label="Font families"
@@ -2021,7 +2067,10 @@
               <Button variant="ghost" icon="refresh" disabled={scanning !== null} onclick={() => scan()}>Rescan</Button>
             </div>
           {:else if query}
-            <p>No family matches “{query}”.</p>
+            <p>No family matches “{query}”{filter === 'all' ? '' : ` in ${scopeLabel}`}.</p>
+            {#if filter !== 'all'}
+              <Button variant="soft" tone="accent" onclick={() => (filter = 'all')}>Search all fonts</Button>
+            {/if}
             <Button variant="ghost" onclick={() => (query = '')}>Clear search</Button>
           {:else if filter === 'active'}
             <span class="empty-icon"><Icon name="active" size={24} /></span>
@@ -2123,7 +2172,7 @@
         {/if}
       </span>
     {:else if status}
-      <button class="status-item link" onclick={() => (settingsOpen = true)}>
+      <button class="status-item link" onclick={() => openSettings('library')}>
         <Icon name={status.watch.enabled && !status.watch.error ? 'eye' : 'eye-off'} size={14} />
         {#if !status.watch.enabled}
           Not watching folders
@@ -2220,6 +2269,10 @@
     onDeleteTag={(t) => {
       deletingTag = t;
       deleteTagOpen = true;
+    }}
+    onBrowseGoogle={() => {
+      settingsOpen = false;
+      view = 'google';
     }}
     onTagsChanged={async () => (tags = await api.listTags())}
   />

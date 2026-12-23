@@ -241,7 +241,11 @@ focused row. Long-press opens it on touch screens.
 "Compare two styles" in the palette), sets two styles on the same text, so
 differences show at a glance. Each side has its own font and style picker.
 Swap exchanges them, and opening Compare from the inspector puts the style
-you're looking at on the left.
+you're looking at on the left, with the second font's picker ready to type in.
+The two sides never show the same style: picking the other side's style swaps
+them. **Back**, here and in the style viewer, returns to the library or Google
+Fonts at the row you left (`remember` on `VirtualList`), with the same search
+and filters.
 
 - **Side by side:** your text, at a size you choose, then capitals,
   lowercase, figures and punctuation, and running text. Each row lines up

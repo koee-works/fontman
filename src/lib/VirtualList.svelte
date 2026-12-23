@@ -1,3 +1,17 @@
+<script lang="ts" module>
+  // Where each remembered list was scrolled to, for the session: the first row
+  // in view and how far into it, since heights are only estimates until rows
+  // are drawn again.
+  interface Place {
+    reset: unknown;
+    key: string;
+    into: number;
+  }
+  const places = new Map<string, Place>();
+  /** Open this list at the top, or at its `reveal` row, next time. */
+  export const forgetPlace = (list: string) => places.delete(list);
+</script>
+
 <script lang="ts" generics="T">
   // Renders only the rows near the viewport.
   //
@@ -26,6 +40,11 @@
      * bottom panel opening), and never in answer to the person's own scrolling.
      */
     reveal?: string | null;
+    /**
+     * A name to remember the scroll position under, so leaving the screen and
+     * coming back returns to the same rows, as long as `resetScroll` is the same.
+     */
+    remember?: string;
     /** Pixels rendered beyond each edge, so fast scrolling doesn't show gaps. */
     overscan?: number;
     label?: string;
@@ -39,6 +58,7 @@
     resetScroll,
     resetMeasure,
     reveal = null,
+    remember,
     overscan = 800,
     label,
   }: Props = $props();
@@ -74,11 +94,50 @@
   const end = $derived(Math.min(items.length, indexAt(scrollTop + height + overscan) + 1));
   const visible = $derived(items.slice(start, end));
 
+  /** The remembered place, until the list has the rows and height to go there. */
+  let returning = $state.raw<Place | null>(untrack(() => {
+    const p = remember ? places.get(remember) : undefined;
+    return p && p.reset === resetScroll ? p : null;
+  }));
+  // Coming back to a place wins over revealing the selected row, which may
+  // have been scrolled away from on purpose.
+  let settling = untrack(() => returning !== null);
+  if (settling) setTimeout(() => (settling = false), 300);
+
+  let firstReset = true;
   $effect(() => {
     resetScroll;
+    if (firstReset) {
+      firstReset = false;
+      if (untrack(() => returning)) return;
+    }
+    returning = null;
+    if (remember) places.delete(remember);
     if (viewport) viewport.scrollTop = 0;
     scrollTop = 0;
   });
+
+  $effect(() => {
+    const p = returning;
+    if (!p || !height || !viewport) return;
+    // Not found yet: a grid's rows change once its width is known.
+    const i = items.findIndex((it) => key(it) === p.key);
+    if (i < 0) return;
+    untrack(() => {
+      viewport!.scrollTop = offsets[i]! + p.into;
+      scrollTop = viewport!.scrollTop;
+      returning = null;
+    });
+  });
+
+  function onscroll(e: UIEvent & { currentTarget: HTMLDivElement }) {
+    scrollTop = e.currentTarget.scrollTop;
+    returning = null;
+    if (!remember) return;
+    const i = indexAt(scrollTop);
+    const it = items[i];
+    if (it) places.set(remember, { reset: resetScroll, key: key(it), into: scrollTop - offsets[i]! });
+  }
 
   $effect(() => {
     resetMeasure;
@@ -88,7 +147,7 @@
   $effect(() => {
     const k = reveal;
     const h = height;
-    if (!k || !h) return;
+    if (!k || !h || settling) return;
     untrack(() => {
       if (!viewport) return;
       const i = items.findIndex((it) => key(it) === k);
@@ -158,7 +217,7 @@
   aria-label={label}
   bind:this={viewport}
   bind:clientHeight={height}
-  onscroll={(e) => (scrollTop = e.currentTarget.scrollTop)}
+  {onscroll}
 >
   <div class="canvas" style:height="{total}px">
     <div class="window" style:transform="translateY({offsets[start] ?? 0}px)">

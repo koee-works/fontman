@@ -197,6 +197,13 @@ which has a proper tooltip.
   or with Ctrl/⌘+Z. Undo leaves alone any style switched again since.
 - **Adding a folder shows what it brought in**, in a view of just those fonts,
   with any earlier search and filters cleared.
+- **Coming back finds things as they were.** Leaving a list for another screen
+  keeps its search, filters and scroll position. A new search or filter starts
+  at the top.
+- **A link to Settings opens the page it's about**, and that page links back to
+  the task.
+- **The sidebar search works from every screen:** typing shows the library's
+  results. Ctrl/⌘+F goes to the search of the screen that's open.
 - **Empty states** say what to do and offer the action.
 - **Revealed controls**, such as a folder's ⋯ menu, appear on hover or keyboard
   focus, and are always visible on touch screens.

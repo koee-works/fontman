@@ -14,6 +14,7 @@
   import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
   import PanelBottomOpen from '@lucide/svelte/icons/panel-bottom-open';
   import PanelBottomClose from '@lucide/svelte/icons/panel-bottom-close';
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
@@ -164,6 +165,7 @@
     reset: { c: RotateCcw },
     refresh: { c: RefreshCw },
     copy: { c: Copy },
+    back: { c: ArrowLeft },
     swap: { c: ArrowLeftRight },
     heading: { c: LetterH },
     'body-text': { c: TextAlignStart },

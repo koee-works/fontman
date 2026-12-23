@@ -1,9 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { api, type FaceDetail, type FamilySummary } from './api';
   import { compare, type Pick, type Side } from './compare-state.svelte';
   import { specimen } from './fonts';
   import Callout from './ui/Callout.svelte';
   import { changedAxes, describeAxes } from './axes.svelte';
+  import Button from './ui/Button.svelte';
   import FontPicker from './ui/FontPicker.svelte';
   import Icon from './ui/Icon.svelte';
   import IconButton from './ui/IconButton.svelte';
@@ -19,13 +21,28 @@
     families: FamilySummary[];
     /** The style open in the inspector, if any: the default left side. */
     preferred?: Pick;
+    /** Where Back goes, such as "All fonts". */
+    backTo: string;
+    onBack: () => void;
   }
-  let { families, preferred }: Props = $props();
+  let { families, preferred, backTo, onBack }: Props = $props();
 
   const s = $derived(compare.s);
 
   $effect(() => {
     if (families.length) compare.resolve(families, preferred);
+  });
+  // Opened from one font: the other is still to be chosen, so its picker is
+  // ready to type in. After a tick, since a new pick redraws the pickers.
+  let secondPick = $state<HTMLDivElement>();
+  $effect(() => {
+    if (!compare.askSecond || !families.length) return;
+    compare.askSecond = false;
+    tick().then(() => {
+      const input = secondPick?.querySelector('input');
+      input?.focus();
+      input?.select();
+    });
   });
   // Persist slider drags, which change the size directly.
   $effect(() => {
@@ -157,6 +174,7 @@
 
 <div class="compare">
   <div class="toolbar">
+    <Button size="sm" variant="ghost" icon="back" title="Back to {backTo}" onclick={onBack}>Back</Button>
     <label class="sample">
       <span class="visually-hidden">Sample text</span>
       <input
@@ -196,7 +214,7 @@
   <div class="scroll">
     <div class="heads" class:overlay={s.mode === 'overlay'}>
       {@render header('left')}
-      {@render header('right')}
+      <div bind:this={secondPick}>{@render header('right')}</div>
     </div>
 
     {#each sections as sec (sec.key)}
@@ -320,6 +338,9 @@
     padding: var(--s-3) 0;
     background: var(--sheet);
     border-bottom: 1px solid var(--faint);
+  }
+  .heads > div {
+    min-width: 0;
   }
   .pick {
     display: flex;
