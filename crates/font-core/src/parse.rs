@@ -7,7 +7,7 @@
 //! RIBBI styles, and they are what we group on when present.
 
 use crate::model::{FaceRecord, FontFormat, VariationAxis};
-use crate::sfnt;
+use crate::{sfnt, traits};
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -186,7 +186,12 @@ fn parse_face(
 
     let face_id = face_id(content_hash, index);
 
+    let category = traits::category(&face, &family).map(str::to_string);
+
     Ok(FaceRecord {
+        category,
+        scripts: traits::scripts(&face),
+        features: traits::features(&face),
         face_id,
         content_hash: content_hash.to_string(),
         file_path: path.to_path_buf(),

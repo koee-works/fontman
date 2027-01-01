@@ -5,7 +5,8 @@ import {
   relevance, sortItems, toggleValue, type FilterState,
 } from '../src/lib/query';
 import { familyWeights, googleFacets, googleSorts, libraryFacets, librarySorts, splitTag } from '../src/lib/facets';
-import type { FaceSummary, FamilySummary, GoogleFamilySummary } from '../src/lib/api';
+import { addedText, describePaths, problemText } from '../src/lib/dropped';
+import type { AddReport, FaceSummary, FamilySummary, GoogleFamilySummary } from '../src/lib/api';
 
 // -- Search syntax
 assert.deepEqual(parseQuery('Serif "small caps" -display'), { include: ['serif', 'small caps'], exclude: ['display'] });
@@ -42,7 +43,7 @@ const face = (o: Partial<FaceSummary> = {}): FaceSummary => ({
 });
 const fam = (name: string, faces: FaceSummary[], o: Partial<FamilySummary> = {}): FamilySummary => ({
   name, activation: 'none', representative: faces[0]!.id, variable: faces.some((f) => f.variable),
-  monospaced: false, installed: false, faces, ...o,
+  monospaced: false, installed: false, category: null, scripts: [], features: [], faces, ...o,
 });
 const lib = [
   fam('Inter', [face({ variable: true, weightRange: [100, 900], axes: ['wght', 'opsz'], modified: 30 }), face({ italic: true, variable: true, weightRange: [100, 900], modified: 30 })], { activation: 'all' }),
@@ -86,6 +87,36 @@ const widthOpts = facetOptions(lib, lf, st, facet('width') as never);
 assert.equal(widthOpts.find((o) => o.value === 'normal')!.count, 4, 'own facet ignored for counts');
 const tagOpts = facetOptions(lib, lf, { traits: { kind: 'set', values: ['mono'], mode: 'any' } }, facet('tags') as never);
 assert.deepEqual(tagOpts.map((o) => `${o.label}:${o.count}`), ['Code:1', 'UI:1'], 'other facets narrow counts; empty tags drop out');
+
+// Category, scripts and features.
+const kinds = [
+  fam('Lora', [face()], { category: 'serif', scripts: ['latin', 'cyrillic'], features: ['kern', 'liga', 'mark', 'ss01', 'ss02'] }),
+  fam('Inter', [face()], { category: 'sans-serif', scripts: ['latin', 'greek'], features: ['cv05', 'smcp', 'xyzw'] }),
+  fam('House Face', [face()], { scripts: ['latin'] }),
+];
+const only = (id: string, values: string[], mode: 'any' | 'all' = 'any') =>
+  names2(applyFacets(kinds, lf, { [id]: { kind: 'set', values, mode } }));
+assert.deepEqual(only('category', ['serif']), ['Lora']);
+assert.deepEqual(only('category', ['unknown']), ['House Face'], 'what the font doesn\'t say can still be found');
+assert.deepEqual(only('scripts', ['latin', 'greek'], 'all'), ['Inter']);
+assert.deepEqual(only('features', ['ss']), ['Lora'], 'numbered sets are one filter');
+const featOpts = facetOptions(kinds, lf, {}, facet('features') as never);
+assert.deepEqual(
+  featOpts.map((o) => `${o.group}/${o.label}:${o.count}`),
+  ['Alternates/Character variants:1', 'Alternates/Stylistic sets:1', 'Capitals/Small capitals:1', 'Ligatures/Standard ligatures:1'],
+  'shaping, spacing and unnamed tags are left out',
+);
+
+// What a drop is called, and what's said about it.
+const rep = (o: Partial<AddReport>): AddReport => ({ folders: [], inPlace: 0, copied: 0, known: 0, staticSkipped: 0, webFonts: 0, failures: [], ...o });
+assert.equal(describePaths(['C:\\Users\\k\\Lora.zip']), 'Lora.zip');
+assert.equal(describePaths(['/a/b', '/a/c']), '2 items');
+assert.equal(addedText('Lora.zip', rep({ copied: 1, staticSkipped: 8 }), { styles: 1, families: 1 }),
+  'Added 1 style in 1 family from Lora.zip. Left out 8 single-style files that the variable font already covers.');
+assert.equal(addedText('Lora.zip', rep({ known: 2 }), null), 'Every font in Lora.zip was already in your library.');
+assert.equal(addedText('a.txt', rep({ failures: [{ name: 'a.txt', error: 'No.' }] }), null), null, 'the problem says it all');
+assert.equal(problemText(rep({})), null);
+assert.match(problemText(rep({ webFonts: 2 }))!, /^Left out 2 web fonts/);
 
 // Sorting, with the name as tiebreak.
 const sorts = librarySorts(() => 0);

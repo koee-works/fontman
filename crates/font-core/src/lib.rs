@@ -15,11 +15,14 @@ pub mod family;
 pub mod features;
 pub mod google;
 pub mod health;
+pub mod install;
 pub mod model;
 pub mod outline;
 pub mod parse;
 pub mod scan;
 pub mod sfnt;
+pub mod traits;
+pub mod transfer;
 
 pub use features::{features, FontFeature};
 pub use health::{health, Health, HealthKind};

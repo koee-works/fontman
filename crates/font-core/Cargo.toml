@@ -22,6 +22,9 @@ walkdir = "2"
 rayon = "1"
 blake3 = "1"
 
+# Fonts dropped in as ZIP archives. The same version the updater uses.
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
 # Google Fonts. Blocking client: every network call already runs on a
 # worker thread, and ureq keeps the dependency tree small.
 ureq = "2"

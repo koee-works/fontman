@@ -99,6 +99,9 @@ mod tests {
             units_per_em: 1000,
             glyph_count: 0,
             codepoint_count: 0,
+            category: None,
+            scripts: Vec::new(),
+            features: Vec::new(),
         }
     }
 

@@ -37,10 +37,12 @@
   import Button from './lib/ui/Button.svelte';
   import Callout from './lib/ui/Callout.svelte';
   import Notices from './lib/ui/Notices.svelte';
-  import { notify, type NoticeAction } from './lib/notices.svelte';
+  import { notices, notify, type NoticeAction } from './lib/notices.svelte';
   import ConfirmDialog from './lib/ui/ConfirmDialog.svelte';
   import PromptDialog from './lib/ui/PromptDialog.svelte';
   import CollectionMenu from './lib/ui/CollectionMenu.svelte';
+  import DropZone from './lib/DropZone.svelte';
+  import { addedText, describePaths, problemText } from './lib/dropped';
   import Duplicates from './lib/Duplicates.svelte';
   import Compare from './lib/Compare.svelte';
   import FamilyContextMenu from './lib/FamilyContextMenu.svelte';
@@ -687,6 +689,96 @@
     }
   }
 
+  /** What's being added from a drop, until it's all in the library. */
+  let adding = $state<string | null>(null);
+
+  /**
+   * Files, folders and ZIPs dropped on the window. Like adding a folder, it
+   * ends on a view of just the new fonts, unless you've gone elsewhere since.
+   */
+  async function addDropped(paths: string[]) {
+    if (adding !== null) {
+      notify({ tone: 'warning', text: `Still adding ${adding}. Drop the rest when it's done.` });
+      return;
+    }
+    const what = describePaths(paths);
+    adding = what;
+    notices.clear('adding');
+    settingsOpen = false;
+    const place = () => JSON.stringify([view, filter, collectionId, tagId, query]);
+    const from = place();
+    try {
+      while (scanning !== null) await scanRun;
+      const before = new Set(families.flatMap((f) => f.faces.map((x) => x.id)));
+      const r = await api.addDropped(paths);
+      while (scanning !== null) await scanRun;
+      // Nothing read can mean the folder watcher got there first.
+      if (!(await scan())?.filesParsed) await refresh();
+
+      const isNew = (x: FaceSummary) => !before.has(x.id);
+      const faceIds = families.flatMap((f) => f.faces.filter(isNew).map((x) => x.id));
+      const inFamilies = families.filter((f) => f.faces.some(isNew)).length;
+      const problem = problemText(r);
+      if (problem) notify({ tone: 'warning', topic: 'adding', text: problem });
+      const stayed = place() === from;
+      if (faceIds.length) {
+        added = { folder: what, faceIds };
+        if (stayed) showAdded();
+      }
+      const text = addedText(what, r, faceIds.length ? { styles: faceIds.length, families: inFamilies } : null);
+      if (text) {
+        notify({
+          tone: 'info',
+          text,
+          action: faceIds.length && !stayed ? { label: 'Show them', run: showAdded } : undefined,
+        });
+      }
+    } catch (e) {
+      notify({ tone: 'error', topic: 'adding', text: `Couldn't add ${what}: ${e}` });
+    } finally {
+      adding = null;
+    }
+  }
+
+  // -- Your data as a file -----------------------------------------------------
+
+  type Said = { tone: 'info' | 'error'; text: string } | null;
+
+  /** Save tags, collections and pairings. Null if cancelled. */
+  async function exportData(): Promise<Said> {
+    try {
+      const d = new Date();
+      const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+      const path = await api.exportLibraryData(`font-manager-library-${day}.json`);
+      return path ? { tone: 'info', text: `Saved your tags, collections and pairings to ${folderName(path)}.` } : null;
+    } catch (e) {
+      return { tone: 'error', text: String(e) };
+    }
+  }
+
+  /** Add an exported file's tags, collections and pairings. Null if cancelled. */
+  async function importData(): Promise<Said> {
+    try {
+      const r = await api.importLibraryData();
+      if (!r) return null;
+      if (r.changed) {
+        [tags, collections] = await Promise.all([api.listTags(), api.listCollections()]);
+        await viewer.loadPairings();
+      }
+      const held = `${count(r.tags, 'tag')}, ${count(r.collections, 'collection')} and ${count(r.pairings, 'pairing')}`;
+      const missing = r.missingStyles
+        ? ` ${count(r.missingStyles, 'style')} in those collections ${r.missingStyles === 1 ? "isn't" : "aren't"} in your library. Add the same font files and they'll appear.`
+        : '';
+      return {
+        tone: 'info',
+        text: (r.changed ? `Imported ${held}.` : `Nothing new: that file's ${held} were already here.`) + missing,
+      };
+    } catch (e) {
+      return { tone: 'error', text: String(e) };
+    }
+  }
+  const tell = (said: Said) => said && notify(said);
+
   function showAdded() {
     query = '';
     libQuery.clear();
@@ -1288,6 +1380,8 @@
     add({ id: 'library.check', group: 'Library', title: 'Check for changes', keywords: 'rescan refresh scan', run: () => scan() });
     add({ id: 'library.rescan-folder', group: 'Library', title: 'Rescan a folder…', run: pickAndRescan });
     add({ id: 'library.add-folder', group: 'Library', title: 'Add a folder…', keywords: 'import fonts', run: addFolder });
+    add({ id: 'library.export', group: 'Library', title: 'Export tags, collections and pairings…', keywords: 'backup save library data move computer', run: async () => tell(await exportData()) });
+    add({ id: 'library.import', group: 'Library', title: 'Import tags, collections and pairings…', keywords: 'restore library data move computer', run: async () => tell(await importData()) });
     add(status && {
       id: 'library.watch',
       group: 'Library',
@@ -1458,7 +1552,7 @@
             ? `${c.filesRemoved.toLocaleString()} ${c.filesRemoved === 1 ? 'file' : 'files'} removed`
             : '',
       ].filter(Boolean);
-      if (scanning === null) notify({ tone: 'info', text: `Your folders changed: ${parts.join(', ')}.` });
+      if (scanning === null && adding === null) notify({ tone: 'info', text: `Your folders changed: ${parts.join(', ')}.` });
     });
     api.googleSettings().then((g) => (googleKeySaved = g.keySaved)).catch(() => {});
     // Imported themes live in the app's data folder; the chosen ones are
@@ -1714,7 +1808,7 @@
         {/if}
       </ul>
       {#if libraryRoots.length === 0}
-        <p class="hint">Add a folder to manage its fonts here. Fonts in your library can be switched on and off.</p>
+        <p class="hint">Add a folder, or drop fonts on this window, to manage them here. Fonts in your library can be switched on and off.</p>
       {/if}
     </section>
 
@@ -2025,7 +2119,7 @@
           {:else if filter === 'library' && libraryRoots.length === 0}
             <span class="empty-icon"><Icon name="library" size={24} /></span>
             <h2>Your library is empty</h2>
-            <p>Add a folder of fonts to switch them on and off from here.</p>
+            <p>Add a folder of fonts to switch them on and off from here, or drop fonts and ZIP files on this window.</p>
             <Button variant="solid" tone="accent" icon="folder-plus" onclick={addFolder}>Add folder…</Button>
           {:else if filter === 'tag' && currentTag && !query}
             <span class="empty-icon"><Icon name="tag" size={24} /></span>
@@ -2171,6 +2265,8 @@
           Checking {scanning ? folderName(scanning) : 'for changes'}…
         {/if}
       </span>
+    {:else if adding !== null}
+      <span class="status-item" role="status">Adding {adding}…</span>
     {:else if status}
       <button class="status-item link" onclick={() => openSettings('library')}>
         <Icon name={status.watch.enabled && !status.watch.error ? 'eye' : 'eye-off'} size={14} />
@@ -2237,6 +2333,8 @@
 </div>
 </Tooltip.Provider>
 
+<DropZone onFiles={addDropped} />
+
 <CommandPalette bind:open={paletteOpen} {commands} extra={familyResults} />
 
 <ConfirmDialog
@@ -2262,6 +2360,8 @@
   <Settings
     bind:page={settingsPage}
     onKeyChanged={(g) => (googleKeySaved = g.keySaved)}
+    onExportData={exportData}
+    onImportData={importData}
     {tags}
     tagCount={taggedCount}
     onNewTag={newTag}

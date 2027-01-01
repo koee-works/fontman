@@ -63,7 +63,15 @@ CREATE TABLE IF NOT EXISTS faces (
     format           TEXT NOT NULL,
     units_per_em     INTEGER NOT NULL,
     glyph_count      INTEGER NOT NULL,
-    codepoint_count  INTEGER NOT NULL
+    codepoint_count  INTEGER NOT NULL,
+
+    -- What the library is filtered by (see traits.rs), and the version of
+    -- the rules that found it. 0 means not read yet: the next scan reads
+    -- the file again.
+    category         TEXT,
+    scripts          TEXT NOT NULL DEFAULT '',
+    features         TEXT NOT NULL DEFAULT '',
+    traits_version   INTEGER NOT NULL DEFAULT 0
 );
 
 -- Grouping and conflict detection are the two hot queries.
@@ -225,7 +233,7 @@ pub enum NameError {
 pub const MAX_NAME: usize = 80;
 
 /// Trim and check a user-supplied name.
-fn clean_name(name: &str) -> std::result::Result<String, NameError> {
+pub(crate) fn clean_name(name: &str) -> std::result::Result<String, NameError> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     if name.is_empty() {
         Err(NameError::Empty)
@@ -323,10 +331,12 @@ impl Index {
                     face_id, content_hash, file_path, face_index, file_size, modified,
                     postscript_name, family, subfamily, legacy_family, legacy_subfamily,
                     full_name, version, weight, width, italic, oblique, monospaced,
-                    is_variable, axes_json, format, units_per_em, glyph_count, codepoint_count
+                    is_variable, axes_json, format, units_per_em, glyph_count, codepoint_count,
+                    category, scripts, features, traits_version
                  ) VALUES (
                     ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
-                    ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24
+                    ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24,
+                    ?25, ?26, ?27, ?28
                  )
                  -- Never INSERT OR REPLACE: REPLACE deletes the row first,
                  -- which cascades and silently drops the activation ledger.
@@ -353,7 +363,11 @@ impl Index {
                     format = excluded.format,
                     units_per_em = excluded.units_per_em,
                     glyph_count = excluded.glyph_count,
-                    codepoint_count = excluded.codepoint_count",
+                    codepoint_count = excluded.codepoint_count,
+                    category = excluded.category,
+                    scripts = excluded.scripts,
+                    features = excluded.features,
+                    traits_version = excluded.traits_version",
             )?;
 
             for f in faces {
@@ -382,6 +396,10 @@ impl Index {
                     f.units_per_em,
                     f.glyph_count,
                     f.codepoint_count,
+                    f.category,
+                    f.scripts.join(" "),
+                    f.features.join(" "),
+                    crate::traits::VERSION,
                 ])?;
             }
 
@@ -410,10 +428,15 @@ impl Index {
         tx.commit()
     }
 
-    /// Size and mtime of every known file, for an incremental scan.
+    /// Size and mtime of every known file, for an incremental scan. Files
+    /// whose styles were indexed before the app knew about their category,
+    /// scripts and features are left out, so that the scan reads them again.
     pub fn known_stats(&self) -> Result<crate::scan::KnownStats> {
-        let mut stmt = self.conn.prepare("SELECT path, file_size, modified FROM files")?;
-        let rows = stmt.query_map([], |r| {
+        let mut stmt = self.conn.prepare(
+            "SELECT path, file_size, modified FROM files
+             WHERE content_hash NOT IN (SELECT content_hash FROM faces WHERE traits_version < ?1)",
+        )?;
+        let rows = stmt.query_map(params![crate::traits::VERSION], |r| {
             Ok((
                 PathBuf::from(r.get::<_, String>(0)?),
                 (r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)?),
@@ -483,6 +506,13 @@ impl Index {
         let mut stmt = self.conn.prepare("SELECT DISTINCT family FROM faces")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| r.map(|f| crate::family::group_key(&f))).collect()
+    }
+
+    /// Every path holding a file with these bytes, as of the last scan.
+    pub fn paths_with_hash(&self, hash: &str) -> Result<Vec<PathBuf>> {
+        let mut stmt = self.conn.prepare_cached("SELECT path FROM files WHERE content_hash = ?1")?;
+        let rows = stmt.query_map(params![hash], |r| r.get::<_, String>(0))?;
+        rows.map(|r| r.map(PathBuf::from)).collect()
     }
 
     /// Font files known, counting duplicate copies separately.
@@ -559,7 +589,7 @@ impl Index {
 // -- collections and pairings ----------------------------------------------
 
 /// Names are unique ignoring case, so "Display" and "display" can't coexist.
-fn name_taken(conn: &Connection, table: &str, name: &str, except: Option<i64>) -> Result<bool> {
+pub(crate) fn name_taken(conn: &Connection, table: &str, name: &str, except: Option<i64>) -> Result<bool> {
     conn.query_row(
         &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE name = ?1 COLLATE NOCASE AND id IS NOT ?2)"),
         params![name, except],
@@ -1027,6 +1057,10 @@ fn migrate(conn: &Connection) -> Result<()> {
         ("tags", "source", "TEXT NOT NULL DEFAULT 'user'"),
         ("tags", "google_path", "TEXT"),
         ("family_tags", "source", "TEXT NOT NULL DEFAULT 'user'"),
+        ("faces", "category", "TEXT"),
+        ("faces", "scripts", "TEXT NOT NULL DEFAULT ''"),
+        ("faces", "features", "TEXT NOT NULL DEFAULT ''"),
+        ("faces", "traits_version", "INTEGER NOT NULL DEFAULT 0"),
     ] {
         if !has(table, col)? {
             conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))?;
@@ -1044,7 +1078,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -1067,6 +1101,11 @@ fn parse_format(s: &str) -> FontFormat {
         "collection" => FontFormat::Collection,
         _ => FontFormat::Unsupported,
     }
+}
+
+/// A space-separated column.
+fn words(r: &rusqlite::Row, col: &str) -> rusqlite::Result<Vec<String>> {
+    Ok(r.get::<_, String>(col)?.split_whitespace().map(str::to_string).collect())
 }
 
 fn row_to_face(r: &rusqlite::Row) -> rusqlite::Result<FaceRecord> {
@@ -1097,6 +1136,9 @@ fn row_to_face(r: &rusqlite::Row) -> rusqlite::Result<FaceRecord> {
         units_per_em: r.get("units_per_em")?,
         glyph_count: r.get("glyph_count")?,
         codepoint_count: r.get("codepoint_count")?,
+        category: r.get("category")?,
+        scripts: words(r, "scripts")?,
+        features: words(r, "features")?,
     })
 }
 
@@ -1138,6 +1180,9 @@ mod tests {
             units_per_em: 1000,
             glyph_count: 3,
             codepoint_count: 2,
+            category: Some("serif".into()),
+            scripts: vec!["latin".into(), "greek".into()],
+            features: vec!["liga".into()],
         }
     }
 
@@ -1261,6 +1306,20 @@ mod tests {
         let mut idx = Index::open(&path).unwrap();
         idx.upsert_faces(&[face("b", "/f/B.otf")]).unwrap();
         assert!(idx.face("a").unwrap().is_some());
+    }
+
+    #[test]
+    fn styles_indexed_before_traits_are_read_again() {
+        let mut idx = Index::open_in_memory().unwrap();
+        idx.upsert_faces(&[face("a", "/f/A.otf"), face("b", "/f/B.otf")]).unwrap();
+        idx.conn.execute("UPDATE faces SET traits_version = 0 WHERE face_id = 'a'", []).unwrap();
+        idx.record_activation("a", Path::new("/f/A.otf"), false).unwrap();
+        let known = idx.known_stats().unwrap();
+        assert!(!known.contains_key(Path::new("/f/A.otf")) && known.contains_key(Path::new("/f/B.otf")));
+
+        idx.upsert_faces(&[face("a", "/f/A.otf")]).unwrap();
+        assert_eq!(idx.known_stats().unwrap().len(), 2);
+        assert!(idx.active_face_ids().unwrap().contains("a"), "still active");
     }
 
     #[test]

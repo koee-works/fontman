@@ -36,6 +36,8 @@ pub struct AppState {
     /// rescan asked for while the folder watcher is scanning waits its turn.
     scan_lock: Mutex<()>,
     pub(crate) watch: watch::Watch,
+    /// Where fonts dropped in as files or ZIPs are copied.
+    pub(crate) added_dir: PathBuf,
 }
 
 impl AppState {
@@ -151,6 +153,11 @@ struct FamilySummary {
     monospaced: bool,
     /// True when every face is OS-managed: the family row gets no checkbox.
     installed: bool,
+    /// What it can be filtered by; see font-core's traits.rs.
+    category: Option<String>,
+    /// Writing systems and feature tags that any of its styles has.
+    scripts: Vec<String>,
+    features: Vec<String>,
     faces: Vec<FaceSummary>,
 }
 
@@ -429,6 +436,13 @@ async fn list_families(app: AppHandle) -> CmdResult<Vec<FamilySummary>> {
                     .representative()
                     .map(|f| f.face_id.clone())
                     .unwrap_or_default();
+                let category = fam.representative().and_then(|f| f.category.clone());
+                let union = |of: fn(&FaceRecord) -> &Vec<String>| -> Vec<String> {
+                    let all: std::collections::BTreeSet<&String> = fam.faces.iter().flat_map(of).collect();
+                    all.into_iter().cloned().collect()
+                };
+                let scripts = union(|f| &f.scripts);
+                let features = union(|f| &f.features);
                 let all_installed = fam.faces.iter().all(|f| installed.contains(&f.face_id));
                 FamilySummary {
                     name: fam.name,
@@ -452,6 +466,9 @@ async fn list_families(app: AppHandle) -> CmdResult<Vec<FamilySummary>> {
                     variable: fam.faces.iter().any(|f| f.is_variable),
                     monospaced: fam.faces.iter().all(|f| f.monospaced),
                     installed: all_installed,
+                    category,
+                    scripts,
+                    features,
                     faces: fam
                         .faces
                         .into_iter()
@@ -812,6 +829,7 @@ fn build_state(app_data: &Path) -> Result<AppState, Box<dyn std::error::Error>> 
         scanning: AtomicBool::new(false),
         scan_lock: Mutex::new(()),
         watch: watch::Watch::new(app_data),
+        added_dir: app_data.join(library_cmds::ADDED_DIR),
     })
 }
 
@@ -935,6 +953,9 @@ pub fn run() {
             library_cmds::save_pairing,
             library_cmds::delete_pairing,
             library_cmds::save_text_file,
+            library_cmds::add_dropped,
+            library_cmds::export_library_data,
+            library_cmds::import_library_data,
             library_cmds::list_tags,
             library_cmds::create_tag,
             library_cmds::rename_tag,

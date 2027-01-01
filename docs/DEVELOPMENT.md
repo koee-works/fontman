@@ -328,6 +328,51 @@ says when a font from the last comparison is gone; and the outlines panel,
 Compare and the style viewer each say which axis settings they show
 ("Drawn at Weight 350, set in the inspector", or "Default instance").
 
+### Category, scripts and features
+
+`traits.rs` works these out once, when a file is indexed, and the index keeps
+them per face, so the library can be filtered without opening files again.
+
+- **Category** uses Google's names plus `symbols`. Fonts describe themselves
+  badly, so it goes by, in order: Google's own category for families it lists
+  (`google-categories.txt`, rebuilt with `scripts/google-categories.py`), the
+  fixed-pitch flag, words in the name, PANOSE, the family class, and last the
+  foot of a capital T, which is wide on a serif. A family has the category of
+  its most regular style. Display and handwriting fonts that Google doesn't
+  list, and that don't say so themselves, usually end up as serif or sans.
+- **Scripts** are found by a few characters each; a face needs all of them.
+- **Features** are stored as raw tags. `features.ts` decides which are worth
+  filtering by; numbered sets and variants count as one filter each.
+
+**Changing the rules:** raise `traits::VERSION`. Files indexed under an older
+version are left out of `known_stats`, so the next scan reads them again. That
+is also how an index from 0.5.0 or earlier gets its values.
+
+### Dropping files on the window
+
+`DropZone.svelte` listens for Tauri's drag-and-drop events; `add_dropped`
+does the work, and the frontend then runs an ordinary scan.
+
+- **Folders** become library folders where they are.
+- **Fonts and ZIPs** are copied to `Added fonts` in the app's data folder, a
+  subfolder per family (`install.rs`). It's an ordinary library folder, added
+  on first use. Files already in a library folder aren't copied, nor are fonts
+  whose bytes the library already has.
+- **ZIPs:** only names' last parts are used, sizes are counted while unpacking,
+  and files in a `static` folder are left out when a variable font of the same
+  family and slant sits beside that folder.
+- WOFF and WOFF2 are counted and reported, not added.
+
+### Exporting and importing library data
+
+Settings → Library saves tags, collections and pairings as one JSON file
+(`transfer.rs`). Importing only adds: names that exist gain families or
+styles, and a different pairing under a taken name becomes "Name 2". Styles
+match by content id, then by family, style and PostScript name together. Ones
+that aren't in the library keep their place in the collection. Tags imported
+from Google aren't in the file, only your changes to them. Raise
+`transfer::VERSION` when an older app couldn't read the result.
+
 ### Duplicate files
 
 **Duplicate files**, under Tools (or the count in the sidebar's footer), lists

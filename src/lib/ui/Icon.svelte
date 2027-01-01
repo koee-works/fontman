@@ -57,6 +57,7 @@
   import Globe from '@lucide/svelte/icons/globe';
   import Info from '@lucide/svelte/icons/info';
   import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import Ligature from '@lucide/svelte/icons/ligature';
   import LetterH from '@lucide/svelte/icons/letter-h';
   import Library from '@lucide/svelte/icons/library';
   import List from '@lucide/svelte/icons/list';
@@ -114,6 +115,7 @@
     category: { c: Type },
     traits: { c: Shapes },
     scripts: { c: Languages },
+    features: { c: Ligature },
     // Messages
     info: { c: Info },
     warning: { c: TriangleAlert },

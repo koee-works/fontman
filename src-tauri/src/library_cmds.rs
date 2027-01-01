@@ -296,6 +296,110 @@ pub async fn delete_pairing(app: AppHandle, id: i64) -> CmdResult<()> {
     .await
 }
 
+// -- adding fonts ---------------------------------------------------------------
+
+/// The folder fonts are copied to when they're dropped in as files or ZIPs.
+pub const ADDED_DIR: &str = "Added fonts";
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddReport {
+    /// Folders newly in the library, where they are.
+    folders: Vec<String>,
+    /// Files already inside a library folder: nothing to copy.
+    in_place: usize,
+    #[serde(flatten)]
+    installed: font_core::install::Installed,
+}
+
+/// Bring dropped files into the library. Folders join it where they are, as
+/// with Add a folder; fonts and ZIPs are copied into the app's own folder,
+/// unless they're in a library folder already. The caller scans afterwards.
+#[tauri::command]
+pub async fn add_dropped(app: AppHandle, paths: Vec<PathBuf>) -> CmdResult<AddReport> {
+    blocking(app, move |st| {
+        let roots = st.index().roots()?;
+        let listed = |p: &PathBuf| roots.iter().any(|r| p.starts_with(r));
+        let (dirs, files): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.is_dir());
+        let (in_place, files): (Vec<PathBuf>, Vec<PathBuf>) =
+            files.into_iter().partition(|p| listed(p) && font_core::parse::has_font_extension(p));
+
+        let mut folders = Vec::new();
+        for d in dirs.iter().filter(|d| !listed(d)) {
+            st.index().add_root(d)?;
+            folders.push(d.to_string_lossy().into_owned());
+        }
+        let dest = st.added_dir.clone();
+        let installed = font_core::install::install(&files, &dest, &|hash| {
+            st.index().paths_with_hash(hash).is_ok_and(|v| v.iter().any(|p| p.exists()))
+        });
+        if installed.copied > 0 {
+            st.index().add_root(&dest)?;
+        }
+        if installed.copied > 0 || !folders.is_empty() {
+            st.watch.sync(st);
+        }
+        Ok(AddReport { folders, in_place: in_place.len(), installed })
+    })
+    .await
+}
+
+// -- moving your tags, collections and pairings ----------------------------------
+
+const MAX_LIBRARY_FILE: u64 = 64 * 1024 * 1024;
+
+/// Ask where to save, then write tags, collections and pairings there.
+/// Returns the path, or None if the user cancelled.
+#[tauri::command]
+pub async fn export_library_data(app: AppHandle, file_name: String) -> CmdResult<Option<String>> {
+    let dialog = app.clone();
+    blocking(app, move |st| {
+        let picked = dialog
+            .dialog()
+            .file()
+            .set_title("Export your library data")
+            .set_file_name(&file_name)
+            .add_filter("Font Manager library data", &["json"])
+            .blocking_save_file();
+        let Some(picked) = picked else { return Ok(None) };
+        let mut path = picked.into_path().map_err(|e| e.to_string())?;
+        if path.extension().is_none() {
+            path.set_extension("json");
+        }
+        let data = st.index().export_data()?;
+        let json = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
+        std::fs::write(&path, json).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+/// Ask for an exported file and add what it holds. None if cancelled.
+#[tauri::command]
+pub async fn import_library_data(app: AppHandle) -> CmdResult<Option<font_core::transfer::Imported>> {
+    let dialog = app.clone();
+    blocking(app, move |st| {
+        let Some(picked) = dialog
+            .dialog()
+            .file()
+            .set_title("Import library data")
+            .add_filter("Font Manager library data", &["json"])
+            .blocking_pick_file()
+        else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let unreadable = |e: std::io::Error| format!("Couldn't read {}: {e}", path.display());
+        if std::fs::metadata(&path).map_err(unreadable)?.len() > MAX_LIBRARY_FILE {
+            return Err(font_core::transfer::ReadError::NotOurs.to_string().into());
+        }
+        let bytes = std::fs::read(&path).map_err(unreadable)?;
+        let data = font_core::transfer::read(&bytes).map_err(|e| e.to_string())?;
+        Ok(Some(st.index().import_data(&data)?))
+    })
+    .await
+}
+
 // -- export --------------------------------------------------------------------
 
 /// Kinds of file the frontend may save. The user picks the path in a native

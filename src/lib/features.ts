@@ -148,6 +148,19 @@ export function describe(f: FontFeature): FeatureView | null {
   return { tag: f.tag, label: f.tag, group: 'Other', sample: null, byDefault: false, excludes: [] };
 }
 
+/**
+ * A feature as something to filter the library by, or null when it says
+ * nothing about a design: shaping, spacing, and tags without a name here.
+ * Numbered sets and variants mean something different in every font, so each
+ * kind is one filter.
+ */
+export function asFilter(tag: string): { value: string; label: string; group: FeatureGroup } | null {
+  if (numbered(tag, 'ss') !== null) return { value: 'ss', label: 'Stylistic sets', group: 'Alternates' };
+  if (numbered(tag, 'cv') !== null) return { value: 'cv', label: 'Character variants', group: 'Alternates' };
+  const known = HIDDEN.has(tag) ? undefined : KNOWN[tag];
+  return known && known.group !== 'Spacing' ? { value: tag, label: known.label, group: known.group } : null;
+}
+
 /** Features grouped in display order, empty groups left out. */
 export function grouped(list: FontFeature[]): { group: FeatureGroup; features: FeatureView[] }[] {
   const views = list.map(describe).filter((v): v is FeatureView => v !== null);

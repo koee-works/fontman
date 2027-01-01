@@ -48,6 +48,12 @@ export interface FamilySummary {
   variable: boolean;
   monospaced: boolean;
   installed: boolean;
+  /** Google's category names, plus "symbols"; null when the font doesn't say. */
+  category: string | null;
+  /** Writing systems any style covers, by Google's subset names. */
+  scripts: string[];
+  /** OpenType feature tags any style has. */
+  features: string[];
   faces: FaceSummary[];
 }
 
@@ -89,6 +95,34 @@ export interface ScanSummary {
   /** Files gone from disk, including duplicate copies. */
   filesRemoved: number;
   failures: { path: string; error: string }[];
+}
+
+/** What became of files dropped on the window. */
+export interface AddReport {
+  /** Folders newly in the library, where they are. */
+  folders: string[];
+  /** Files that were already in a library folder. */
+  inPlace: number;
+  /** Files copied into the app's own folder. */
+  copied: number;
+  /** Fonts the library already had. */
+  known: number;
+  /** Files left out because the archive's variable font covers them. */
+  staticSkipped: number;
+  /** WOFF and WOFF2 files, which the app can't use. */
+  webFonts: number;
+  failures: { name: string; error: string }[];
+}
+
+/** What an imported library file held. */
+export interface ImportedData {
+  tags: number;
+  collections: number;
+  pairings: number;
+  /** Styles in its collections that aren't in this library. */
+  missingStyles: number;
+  /** False when everything in it was already here. */
+  changed: boolean;
 }
 
 export interface VariationAxis {
@@ -330,6 +364,8 @@ export const api = {
   addRoot: (path: string) => invoke<void>('add_root', { path }),
   /** Returns how many styles left the library. Refused while any are active. */
   removeRoot: (path: string) => invoke<number>('remove_root', { path }),
+  /** Adds folders where they are; copies fonts and ZIPs' fonts in. Scan afterwards. */
+  addDropped: (paths: string[]) => invoke<AddReport>('add_dropped', { paths }),
   listFamilies: () => invoke<FamilySummary[]>('list_families'),
   faceDetail: (id: string) => invoke<FaceDetail>('face_detail', { id }),
   faceHealth: (id: string) => invoke<FaceHealth | null>('face_health', { id }),
@@ -382,6 +418,11 @@ export const api = {
   duplicateGroups: () => invoke<DuplicateGroup[]>('duplicate_groups'),
   /** Moves copies to the Trash. Refuses system fonts, copies in use by an active style, and last copies. */
   trashDuplicates: (paths: string[]) => invoke<TrashReport>('trash_duplicates', { paths }),
+
+  /** Tags, collections and pairings, through a save dialog. Null if cancelled. */
+  exportLibraryData: (fileName: string) => invoke<string | null>('export_library_data', { fileName }),
+  /** Adds an exported file's contents, through an open dialog. Null if cancelled. */
+  importLibraryData: () => invoke<ImportedData | null>('import_library_data'),
 
   listUserThemes: () => invoke<UserTheme[]>('list_user_themes'),
   /** Opens a file dialog; resolves to the imported family, or null if cancelled. */

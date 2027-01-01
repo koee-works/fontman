@@ -1,6 +1,7 @@
 // What the library and Google Fonts can be filtered and sorted by.
 
 import type { FamilySummary, GoogleFamilySummary } from './api';
+import { asFilter } from './features';
 import type { Facet, SortKey } from './query';
 
 const weightPresets = [
@@ -63,8 +64,29 @@ function widthClass(w: number): string {
   return w <= 4 ? 'condensed' : w >= 6 ? 'expanded' : 'normal';
 }
 
+/** A family's filterable features, worked out once: facets ask on every keystroke. */
+const featureValues = new WeakMap<string[], string[]>();
+function familyFeatures(f: FamilySummary): string[] {
+  let v = featureValues.get(f.features);
+  if (!v) {
+    v = [...new Set(f.features.map((t) => asFilter(t)?.value).filter((x) => x !== undefined))];
+    featureValues.set(f.features, v);
+  }
+  return v;
+}
+/** "ss" and "cv" stand for the numbered sets; give them a number to look up. */
+const featureFilter = (v: string) => asFilter(v.length === 2 ? `${v}01` : v);
+
 export function libraryFacets(tagsOf: (family: string) => string[]): Facet<FamilySummary>[] {
   return [
+    {
+      kind: 'set',
+      id: 'category',
+      icon: 'category',
+      label: 'Category',
+      options: [...CATEGORIES, { value: 'symbols', label: 'Symbols and icons' }, { value: 'unknown', label: 'Not known' }],
+      values: (f) => [f.category ?? 'unknown'],
+    },
     {
       kind: 'set',
       id: 'status',
@@ -108,6 +130,27 @@ export function libraryFacets(tagsOf: (family: string) => string[]): Facet<Famil
       presets: weightPresets,
       span: familyWeights,
       format: formatWeight,
+    },
+    {
+      kind: 'set',
+      id: 'scripts',
+      icon: 'scripts',
+      label: 'Scripts',
+      values: (f) => f.scripts,
+      format: scriptLabel,
+      searchable: true,
+      modes: true,
+    },
+    {
+      kind: 'set',
+      id: 'features',
+      icon: 'features',
+      label: 'Features',
+      values: familyFeatures,
+      format: (v) => featureFilter(v)?.label ?? v,
+      group: (v) => featureFilter(v)?.group,
+      searchable: true,
+      modes: true,
     },
     {
       kind: 'set',

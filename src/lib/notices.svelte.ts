@@ -46,6 +46,11 @@ class Notices {
     this.list = all.sort((a, b) => Number(a.tone === 'info') - Number(b.tone === 'info'));
   }
 
+  /** Drop messages about something that's being tried again. */
+  clear(topic: string): void {
+    this.list = this.list.filter((x) => x.topic !== topic);
+  }
+
   dismiss(id: number): void {
     this.list = this.list.filter((x) => x.id !== id);
   }

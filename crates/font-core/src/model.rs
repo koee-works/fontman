@@ -95,6 +95,15 @@ pub struct FaceRecord {
     /// Number of distinct codepoints in `cmap`. Cheap proxy for language
     /// coverage, and enough to drive a "has CJK / has Cyrillic" filter later.
     pub codepoint_count: u32,
+
+    /// See [`crate::traits`]: what the library can be filtered by.
+    #[serde(default)]
+    pub category: Option<String>,
+    #[serde(default)]
+    pub scripts: Vec<String>,
+    /// OpenType feature tags.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 impl FaceRecord {

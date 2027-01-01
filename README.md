@@ -28,12 +28,16 @@ those warnings appear.
    show a lock: your system owns them, so they're always on.
 2. **Add your fonts.** Use the folder-plus button beside **Folders** in the sidebar and
    pick a folder where you keep fonts. Font Manager reads it and keeps watching it, so fonts you add
-   or remove later appear within a few seconds.
+   or remove later appear within a few seconds. You can also drop a folder, font files
+   or a ZIP straight onto the window.
 3. **Switch fonts on and off.** The circle beside a family or style turns it on or
    off. A half-filled circle means some styles are on. Other apps see the font
    straight away, with no restart and no copying files into a system folder.
 
-Fonts in your folders stay where they are. Switching a font on registers it with
+Fonts in your folders stay where they are, and so does a folder you drop on the window.
+Font files and ZIPs you drop are copied into **Added fonts**, a folder the app keeps for
+them, so you can delete the originals. When a ZIP holds a variable font and the same
+styles again as single files, only the variable font is added. Switching a font on registers it with
 your system; switching it off removes it again.
 
 ## Find the right font
@@ -45,8 +49,9 @@ Searching, filtering and sorting are all in the bar above the list.
 - **Search** by family name. Put a phrase in quotes to match it exactly, and a minus
   sign before a word to leave it out: `"fira sans"` or `sans -mono`. A typo like
   `montsrat` still finds Montserrat.
-- **Filter** by status, traits, weight, width, number of styles, tags and file
-  format. Each filter shows how many families match every choice before you pick
+- **Filter** by category (serif, sans serif, handwriting and so on), status, traits,
+  weight, scripts such as Cyrillic or Japanese, OpenType features such as small
+  capitals or old-style figures, width, number of styles, tags and file format. Each filter shows how many families match every choice before you pick
   it, so you never land on an empty list. Filters you've set show as chips you
   can remove one by one. In a narrow window, the ones that don't fit move under
   **More filters**, which shows a count when any of them are set.
@@ -169,6 +174,11 @@ the last five are kept. **Settings → About → Show backups** opens them.
 
 **Where is my data?** In your user data folder, not next to the app. Uninstalling
 leaves it in place unless you choose to remove app data.
+
+**Can I move my tags and collections to another computer?** Yes. **Settings → Library →
+Export** saves your tags, collections and style viewer pairings to one file, and
+**Import** adds them to what's on the other computer without removing anything. Copy
+your font files across yourself.
 
 **Does it change my font files?** No. It reads them and records what it finds in its
 own index.

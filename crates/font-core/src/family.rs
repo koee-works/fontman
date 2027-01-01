@@ -142,6 +142,9 @@ mod tests {
             units_per_em: 1000,
             glyph_count: 200,
             codepoint_count: 180,
+            category: None,
+            scripts: Vec::new(),
+            features: Vec::new(),
         }
     }
 

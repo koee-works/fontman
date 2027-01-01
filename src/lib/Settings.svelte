@@ -32,6 +32,9 @@
     onRenameTag: (t: Tag) => void;
     onDeleteTag: (t: Tag) => void;
     onTagsChanged: () => void;
+    /** Save or add tags, collections and pairings; what to say, or null if cancelled. */
+    onExportData: () => Promise<{ tone: 'info' | 'error'; text: string } | null>;
+    onImportData: () => Promise<{ tone: 'info' | 'error'; text: string } | null>;
     /** Close Settings and open the Google Fonts screen. */
     onBrowseGoogle: () => void;
     /** The page shown; the app opens About to show an update. */
@@ -45,6 +48,8 @@
     onRenameTag,
     onDeleteTag,
     onTagsChanged,
+    onExportData,
+    onImportData,
     onBrowseGoogle,
     page = $bindable('appearance'),
   }: Props = $props();
@@ -66,6 +71,17 @@
       watch = await api.setWatching(on);
     } catch (e) {
       watchError = String(e);
+    }
+  }
+  let moving = $state(false);
+  let moved = $state<{ tone: 'info' | 'error'; text: string } | null>(null);
+  async function move(run: typeof onExportData) {
+    moving = true;
+    moved = null;
+    try {
+      moved = await run();
+    } finally {
+      moving = false;
     }
   }
   let keyInput = $state('');
@@ -169,6 +185,7 @@
     { page: 'tags', id: 'set-tags', title: 'Your tags', words: 'rename delete new tag' },
     { page: 'about', id: 'set-version', title: 'Version and updates', words: 'about update upgrade new version check install restart' },
     { page: 'about', id: 'set-auto-update', title: 'Check for updates at startup', words: 'automatic update' },
+    { page: 'library', id: 'set-move', title: 'Export and import', words: 'tags collections pairings library data file backup restore move computer' },
     { page: 'about', id: 'set-backups', title: 'Your data and backups', words: 'backup restore settings library folder data' },
     { page: 'about', id: 'set-credits', title: 'Theme credits and licences', words: 'mit licence license' },
     { page: 'about', id: 'set-icons', title: 'Icons', words: 'lucide feather isc licence license credits' },
@@ -384,6 +401,23 @@
       {/if}
       {#if watchError}
         <Callout tone="error" variant="box">{watchError}</Callout>
+      {/if}
+      <div class="setting" id="set-move" class:flash={flash === 'set-move'}>
+        <div class="text">
+          <p class="label">Export and import</p>
+          <p class="help">
+            Save your tags, collections and style viewer pairings to one file, to keep or to open on
+            another computer. Importing adds to what you have and never removes anything. The font
+            files aren't included.
+          </p>
+        </div>
+        <div class="pair">
+          <Button size="sm" icon="export" disabled={moving} onclick={() => move(onExportData)}>Export…</Button>
+          <Button size="sm" icon="import-file" disabled={moving} onclick={() => move(onImportData)}>Import…</Button>
+        </div>
+      </div>
+      {#if moved}
+        <Callout tone={moved.tone} variant="box">{moved.text}</Callout>
       {/if}
     {:else if page === 'google'}
       <p>
@@ -716,6 +750,15 @@
     gap: var(--s-5);
     padding: var(--s-4) 0;
     border-bottom: 1px solid var(--faint);
+  }
+  /* Last on its page, with its message right below. */
+  #set-move {
+    border-bottom: 0;
+  }
+  .pair {
+    display: flex;
+    flex-shrink: 0;
+    gap: var(--s-2);
   }
   .setting .text {
     min-width: 0;
