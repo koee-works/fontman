@@ -123,6 +123,8 @@ export interface ImportedData {
   missingStyles: number;
   /** False when everything in it was already here. */
   changed: boolean;
+  /** For one shared collection, the collection here that it became. */
+  shared: number | null;
 }
 
 export interface VariationAxis {
@@ -292,6 +294,8 @@ export interface Collection {
   name: string;
   /** Members currently in the library, oldest first. */
   faceIds: string[];
+  /** Families an imported file put in it that aren't in the library. */
+  missing: string[];
 }
 
 export interface Pairing {
@@ -429,6 +433,12 @@ export const api = {
   exportLibraryData: (fileName: string) => invoke<string | null>('export_library_data', { fileName }),
   /** Adds an exported file's contents, through an open dialog. Null if cancelled. */
   importLibraryData: () => invoke<ImportedData | null>('import_library_data'),
+  importDroppedData: (path: string) => invoke<ImportedData>('import_dropped_data', { path }),
+  /** One collection for another user, through a save dialog. Null if cancelled. */
+  exportCollection: (id: number, fileName: string) =>
+    invoke<string | null>('export_collection', { id, fileName }),
+  /** Stops waiting for the fonts an imported collection is missing. */
+  forgetMissing: (id: number) => invoke<void>('forget_missing', { id }),
 
   /** Saves a PNG (base64) through a save dialog. Null if cancelled. */
   savePicture: (fileName: string, png: string) => invoke<string | null>('save_picture', { fileName, png }),

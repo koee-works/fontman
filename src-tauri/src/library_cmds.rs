@@ -349,28 +349,34 @@ pub async fn add_dropped(app: AppHandle, paths: Vec<PathBuf>) -> CmdResult<AddRe
 
 const MAX_LIBRARY_FILE: u64 = 64 * 1024 * 1024;
 
+/// Ask where to save, then write `data` there as JSON. None if cancelled.
+fn save_data(
+    app: &AppHandle,
+    title: &str,
+    kind: &str,
+    file_name: &str,
+    data: &font_core::transfer::LibraryData,
+) -> CmdResult<Option<String>> {
+    let picked =
+        app.dialog().file().set_title(title).set_file_name(file_name).add_filter(kind, &["json"]).blocking_save_file();
+    let Some(picked) = picked else { return Ok(None) };
+    let mut path = picked.into_path().map_err(|e| e.to_string())?;
+    if path.extension().is_none() {
+        path.set_extension("json");
+    }
+    let json = serde_json::to_vec_pretty(data).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
 /// Ask where to save, then write tags, collections and pairings there.
 /// Returns the path, or None if the user cancelled.
 #[tauri::command]
 pub async fn export_library_data(app: AppHandle, file_name: String) -> CmdResult<Option<String>> {
     let dialog = app.clone();
     blocking(app, move |st| {
-        let picked = dialog
-            .dialog()
-            .file()
-            .set_title("Export your library data")
-            .set_file_name(&file_name)
-            .add_filter("Font Manager library data", &["json"])
-            .blocking_save_file();
-        let Some(picked) = picked else { return Ok(None) };
-        let mut path = picked.into_path().map_err(|e| e.to_string())?;
-        if path.extension().is_none() {
-            path.set_extension("json");
-        }
         let data = st.index().export_data()?;
-        let json = serde_json::to_vec_pretty(&data).map_err(|e| e.to_string())?;
-        std::fs::write(&path, json).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
-        Ok(Some(path.to_string_lossy().into_owned()))
+        save_data(&dialog, "Export your library data", "Font Manager library data", &file_name, &data)
     })
     .await
 }
@@ -384,21 +390,49 @@ pub async fn import_library_data(app: AppHandle) -> CmdResult<Option<font_core::
             .dialog()
             .file()
             .set_title("Import library data")
-            .add_filter("Font Manager library data", &["json"])
+            .add_filter("Font Manager collection or library data", &["json"])
             .blocking_pick_file()
         else {
             return Ok(None);
         };
         let path = picked.into_path().map_err(|e| e.to_string())?;
-        let unreadable = |e: std::io::Error| format!("Couldn't read {}: {e}", path.display());
-        if std::fs::metadata(&path).map_err(unreadable)?.len() > MAX_LIBRARY_FILE {
-            return Err(font_core::transfer::ReadError::NotOurs.to_string().into());
-        }
-        let bytes = std::fs::read(&path).map_err(unreadable)?;
-        let data = font_core::transfer::read(&bytes).map_err(|e| e.to_string())?;
-        Ok(Some(st.index().import_data(&data)?))
+        import_file(st, &path).map(Some)
     })
     .await
+}
+
+fn import_file(st: &crate::AppState, path: &std::path::Path) -> CmdResult<font_core::transfer::Imported> {
+    let unreadable = |e: std::io::Error| format!("Couldn't read {}: {e}", path.display());
+    if std::fs::metadata(path).map_err(unreadable)?.len() > MAX_LIBRARY_FILE {
+        return Err(font_core::transfer::ReadError::NotOurs.to_string().into());
+    }
+    let bytes = std::fs::read(path).map_err(unreadable)?;
+    let data = font_core::transfer::read(&bytes).map_err(|e| e.to_string())?;
+    Ok(st.index().import_data(&data)?)
+}
+
+/// As import_library_data, for a file dropped on the window.
+#[tauri::command]
+pub async fn import_dropped_data(app: AppHandle, path: PathBuf) -> CmdResult<font_core::transfer::Imported> {
+    blocking(app, move |st| import_file(st, &path)).await
+}
+
+/// Ask where to save, then write one collection for another Font Manager user.
+/// Returns the path, or None if the user cancelled.
+#[tauri::command]
+pub async fn export_collection(app: AppHandle, id: i64, file_name: String) -> CmdResult<Option<String>> {
+    let dialog = app.clone();
+    blocking(app, move |st| {
+        let data = st.index().export_collection(id)?.ok_or_else(|| "That collection no longer exists.".to_string())?;
+        save_data(&dialog, "Save collection", "Font Manager collection", &file_name, &data)
+    })
+    .await
+}
+
+/// Stop waiting for the fonts an imported collection is missing.
+#[tauri::command]
+pub async fn forget_missing(app: AppHandle, id: i64) -> CmdResult<()> {
+    blocking(app, move |st| Ok(st.index().forget_missing(id)?)).await
 }
 
 // -- export --------------------------------------------------------------------

@@ -108,6 +108,18 @@ CREATE TABLE IF NOT EXISTS collection_members (
     PRIMARY KEY (collection_id, face_id)
 );
 
+-- Styles an imported collection holds that weren't in the library. They are
+-- members too, by id; the names let another version of the file fill the
+-- place, and say what's missing. A row goes once its style is here.
+CREATE TABLE IF NOT EXISTS awaited_styles (
+    collection_id   INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+    face_id         TEXT NOT NULL,
+    family          TEXT NOT NULL,
+    style           TEXT,
+    postscript_name TEXT,
+    PRIMARY KEY (collection_id, face_id)
+);
+
 -- Tags describe typefaces, so they belong to families, not styles. Keyed by
 -- the family's grouping key (its lowercased name), which survives rescans,
 -- moves and updated files alike.
@@ -153,6 +165,8 @@ pub struct Collection {
     pub id: i64,
     pub name: String,
     pub face_ids: Vec<String>,
+    /// Families an imported file put in it that aren't in the library, by name.
+    pub missing: Vec<String>,
 }
 
 /// A saved style viewer pairing.
@@ -453,6 +467,7 @@ impl Index {
         // A file that changed on disk now has a new hash; its old identity
         // either survives in another copy or is gone.
         repair(&tx)?;
+        crate::transfer::fill_awaited(&tx)?;
         tx.commit()
     }
 
@@ -632,7 +647,7 @@ impl Index {
                 .conn
                 .prepare("SELECT id, name FROM collections ORDER BY name COLLATE NOCASE")?;
             let rows = stmt.query_map([], |r| {
-                Ok(Collection { id: r.get(0)?, name: r.get(1)?, face_ids: Vec::new() })
+                Ok(Collection { id: r.get(0)?, name: r.get(1)?, face_ids: Vec::new(), missing: Vec::new() })
             })?;
             rows.collect::<Result<_>>()?
         };
@@ -650,7 +665,30 @@ impl Index {
                 out[i].face_ids.push(face);
             }
         }
+        let mut stmt = self.conn.prepare(
+            "SELECT collection_id, family FROM awaited_styles
+             GROUP BY collection_id, lower(family) ORDER BY family COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (cid, family) = row?;
+            if let Some(&i) = by_id.get(&cid) {
+                out[i].missing.push(family);
+            }
+        }
         Ok(out)
+    }
+
+    /// Stop waiting for the styles a collection is missing.
+    pub fn forget_missing(&mut self, id: i64) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM collection_members WHERE collection_id = ?1
+             AND face_id IN (SELECT face_id FROM awaited_styles WHERE collection_id = ?1)",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM awaited_styles WHERE collection_id = ?1", params![id])?;
+        tx.commit()
     }
 
     fn collection(&self, id: i64) -> Result<Option<Collection>> {

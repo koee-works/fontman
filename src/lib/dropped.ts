@@ -5,6 +5,9 @@ import type { AddReport } from './api';
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
+/** A shared collection or exported library data, not fonts. */
+export const isDataFile = (path: string) => /\.json$/i.test(path);
+
 /** "Lora.zip", or "3 items". */
 export const describePaths = (paths: string[]) =>
   paths.length === 1 ? baseName(paths[0]!) : `${paths.length.toLocaleString()} items`;

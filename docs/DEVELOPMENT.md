@@ -225,8 +225,9 @@ project, say. Collections are listed in the sidebar.
   set in the font itself, and writes it as a list. The picture comes in three
   shapes and six backgrounds, to copy or save as a PNG; fonts that don't fit
   are counted ("and 4 more"). The list names every font and its styles, with a
-  link for families Google Fonts has. Font files are never included. Variable
-  fonts show their default instance; a font that can't spell its own name shows
+  link for families Google Fonts has. Font files are never included. It can
+  also be saved as a file for other Font Manager users; see *Exporting and
+  importing library data*. Variable fonts show their default instance; a font that can't spell its own name shows
   its characters, labelled with the name; one that won't load is left out, and
   the dialog says so.
 - **What survives.** Deleting a collection never deletes or deactivates its
@@ -380,6 +381,17 @@ match by content id, then by family, style and PostScript name together. Ones
 that aren't in the library keep their place in the collection. Tags imported
 from Google aren't in the file, only your changes to them. Raise
 `transfer::VERSION` when an older app couldn't read the result.
+
+**Sharing one collection** uses the same format with `shared: true` and nothing
+else in it. Opened from the Collections heading, by dropping it on the window,
+or with Import, it becomes a collection of its own: "Client 2" if there's
+already a different Client. Opening the same file twice adds nothing. Versions
+before this one read the file too, but merge it into a collection of that name.
+
+Styles that aren't in the library are kept by name in `awaited_styles`. The
+collection lists them, with links for families on Google Fonts, and each takes
+its place as soon as a matching font is indexed, whatever version of the file it
+comes from (`fill_awaited`).
 
 ### Duplicate files
 

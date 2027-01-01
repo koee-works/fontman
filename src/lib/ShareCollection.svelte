@@ -20,14 +20,15 @@
   import Icon from './ui/Icon.svelte';
   import Segmented from './ui/Segmented.svelte';
 
-  // A collection as a picture and a list, to copy or save.
+  // A collection as a picture, a list, or a file for another user of the app.
   interface Props {
     open: boolean;
+    id: number;
     name: string;
     faceIds: string[];
     families: FamilySummary[];
   }
-  let { open = $bindable(), name, faceIds, families }: Props = $props();
+  let { open = $bindable(), id, name, faceIds, families }: Props = $props();
 
   const SHAPE_KEY = 'share-shape';
   const COLOUR_KEY = 'share-colour';
@@ -143,6 +144,12 @@
       return 'List copied.';
     });
 
+  const saveFile = () =>
+    act(async () => {
+      const path = await api.exportCollection(id, `${fileStem(name)}-collection.json`);
+      return path ? `Saved to ${path.split(/[\\/]/).pop()}.` : null;
+    });
+
   const alt = $derived(`Picture of ${name}: ${shared.slice(0, MAX_SHOWN).map((f) => f.name).join(', ')}`);
 </script>
 
@@ -210,12 +217,19 @@
           </section>
           <section class="list">
             <h3 id="share-list">List</h3>
-            <textarea readonly rows="6" wrap="off" value={list} aria-labelledby="share-list"></textarea>
+            <textarea readonly rows="5" wrap="off" value={list} aria-labelledby="share-list"></textarea>
             <div class="actions">
               <Button icon="copy" disabled={busy} onclick={copyList}>Copy list</Button>
             </div>
           </section>
-          <p class="help">Sharing sends names and pictures only, never the font files.</p>
+          <section>
+            <h3>For Font Manager users</h3>
+            <p class="help">
+              They drop this file on their window to get the collection, and see which fonts they
+              need. The font files aren't included.
+            </p>
+            <Button icon="export" disabled={busy} onclick={saveFile}>Save collection file…</Button>
+          </section>
           <p class="said" class:error={said?.tone === 'error'} role="status">{said?.text ?? ''}</p>
         </div>
       </div>
@@ -350,6 +364,10 @@
   }
   .said {
     min-height: 1.5em;
+    /* In view even where a short window scrolls. */
+    position: sticky;
+    bottom: 0;
+    background: var(--raised);
     color: var(--ink);
   }
   .said.error {

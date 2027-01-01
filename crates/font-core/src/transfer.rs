@@ -16,7 +16,7 @@ pub const VERSION: u32 = 1;
 /// As for a pairing saved in the app.
 const MAX_PAIRING_BYTES: usize = 64 * 1024;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryData {
     pub app: String,
@@ -24,6 +24,10 @@ pub struct LibraryData {
     /// Unix seconds.
     #[serde(default)]
     pub exported_at: i64,
+    /// One collection to give to someone, rather than a copy of a library: it
+    /// arrives as a collection of its own, never mixed into one of theirs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
     #[serde(default)]
     pub tags: Vec<TagData>,
     /// Your changes to tags imported from Google Fonts. The rest of those
@@ -94,11 +98,13 @@ pub struct Imported {
     pub missing_styles: usize,
     /// False when everything in the file was already here.
     pub changed: bool,
+    /// The collection a shared file became, or already was.
+    pub shared: Option<i64>,
 }
 
 #[derive(Debug, PartialEq, thiserror::Error)]
 pub enum ReadError {
-    #[error("That isn't a library file exported from Font Manager.")]
+    #[error("That isn't a file saved from Font Manager.")]
     NotOurs,
     #[error("That file was made by a newer version of Font Manager. Update the app, then import it.")]
     Newer,
@@ -158,18 +164,7 @@ impl Index {
 
         let mut collections = Vec::new();
         for (id, name) in named("SELECT id, name FROM collections ORDER BY name COLLATE NOCASE")? {
-            // Every member, including those not in the library right now.
-            let mut stmt = conn.prepare_cached(
-                "SELECT m.face_id, f.family, f.subfamily, f.postscript_name
-                 FROM collection_members m LEFT JOIN faces f ON f.face_id = m.face_id
-                 WHERE m.collection_id = ?1 ORDER BY m.added_at, m.face_id",
-            )?;
-            let styles = stmt
-                .query_map(params![id], |r| {
-                    Ok(StyleData { id: r.get(0)?, family: r.get(1)?, style: r.get(2)?, postscript_name: r.get(3)? })
-                })?
-                .collect::<Result<_>>()?;
-            collections.push(CollectionData { name, styles });
+            collections.push(CollectionData { name, styles: members(conn, id)? });
         }
 
         let pairings = self
@@ -178,12 +173,40 @@ impl Index {
             .filter_map(|p| Some(PairingData { settings: serde_json::from_str(&p.settings).ok()?, name: p.name }))
             .collect();
 
-        Ok(LibraryData { app: APP.into(), version: VERSION, exported_at: now(), tags, google_tags, collections, pairings })
+        Ok(LibraryData {
+            app: APP.into(),
+            version: VERSION,
+            exported_at: now(),
+            shared: false,
+            tags,
+            google_tags,
+            collections,
+            pairings,
+        })
+    }
+
+    /// One collection, to give to someone. None if it's gone.
+    pub fn export_collection(&self, id: i64) -> Result<Option<LibraryData>> {
+        let conn = self.conn();
+        let name: Option<String> =
+            conn.query_row("SELECT name FROM collections WHERE id = ?1", params![id], |r| r.get(0)).optional()?;
+        let Some(name) = name else { return Ok(None) };
+        // A style with no name, from a file that's gone, means nothing to them.
+        let styles = members(conn, id)?.into_iter().filter(|s| s.family.is_some()).collect();
+        Ok(Some(LibraryData {
+            app: APP.into(),
+            version: VERSION,
+            exported_at: now(),
+            shared: true,
+            collections: vec![CollectionData { name, styles }],
+            ..LibraryData::default()
+        }))
     }
 
     /// Add what `data` holds, in one transaction. A tag or collection whose
     /// name is already here gains the file's families or styles. A pairing
-    /// whose name is taken by a different one is added under a new name.
+    /// whose name is taken by a different one is added under a new name, and so
+    /// is a collection someone shared.
     pub fn import_data(&mut self, data: &LibraryData) -> Result<Imported> {
         let existing = self.pairings()?;
         let tx = self.conn().unchecked_transaction()?;
@@ -229,20 +252,37 @@ impl Index {
 
         if !data.collections.is_empty() {
             let (ids, by_name) = styles_here(&tx)?;
+            let find = |s: &StyleData| match ids.get(&s.id) {
+                Some(id) => Some(id),
+                None => style_key(s).and_then(|k| by_name.get(&k)),
+            };
             let mut add = tx.prepare(
                 "INSERT OR IGNORE INTO collection_members (collection_id, face_id, added_at) VALUES (?1, ?2, ?3)",
             )?;
+            let mut wait = tx.prepare(
+                "INSERT OR IGNORE INTO awaited_styles (collection_id, face_id, family, style, postscript_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
             let t = now();
             for c in &data.collections {
-                let Ok(name) = clean_name(&c.name) else { continue };
+                let Ok(mut name) = clean_name(&c.name) else { continue };
+                if data.shared {
+                    name = name_for_shared(&tx, name, &c.styles, |s| find(s).cloned())?;
+                }
                 let id = find_or_create(&tx, "collections", &name, &mut changed)?;
+                if data.shared {
+                    out.shared = Some(id);
+                }
                 for s in &c.styles {
-                    let face = if ids.contains(&s.id) { Some(&s.id) } else { style_key(s).and_then(|k| by_name.get(&k)) };
+                    let face = find(s);
+                    // A font that isn't here keeps its place, and shows up
+                    // when it's added: see fill_awaited.
                     if face.is_none() {
                         out.missing_styles += 1;
+                        if let Some(family) = s.family.as_deref().filter(|f| !f.trim().is_empty()) {
+                            wait.execute(params![id, s.id, family, s.style, s.postscript_name])?;
+                        }
                     }
-                    // A font that isn't here keeps its place, and shows up
-                    // when the same file is added.
                     changed += add.execute(params![id, face.unwrap_or(&s.id), t])?;
                 }
                 out.collections += 1;
@@ -285,6 +325,82 @@ impl Index {
         out.changed = changed > 0;
         Ok(out)
     }
+}
+
+/// Every member of a collection, including those not in the library right now.
+fn members(conn: &Connection, id: i64) -> Result<Vec<StyleData>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT m.face_id, coalesce(f.family, a.family), coalesce(f.subfamily, a.style),
+                coalesce(f.postscript_name, a.postscript_name)
+         FROM collection_members m
+         LEFT JOIN faces f ON f.face_id = m.face_id
+         LEFT JOIN awaited_styles a ON a.face_id = m.face_id AND a.collection_id = m.collection_id
+         WHERE m.collection_id = ?1 ORDER BY m.added_at, m.face_id",
+    )?;
+    let rows = stmt.query_map(params![id], |r| {
+        Ok(StyleData { id: r.get(0)?, family: r.get(1)?, style: r.get(2)?, postscript_name: r.get(3)? })
+    })?;
+    rows.collect()
+}
+
+/// A shared collection's own name, or "Name 2" when yours has that name and
+/// different fonts. One that already holds all its styles is the same one,
+/// opened again.
+fn name_for_shared(
+    conn: &Connection,
+    name: String,
+    styles: &[StyleData],
+    here: impl Fn(&StyleData) -> Option<String>,
+) -> Result<String> {
+    let mut free = name.clone();
+    let mut n = 2;
+    loop {
+        let id: Option<i64> = conn
+            .query_row("SELECT id FROM collections WHERE name = ?1 COLLATE NOCASE", params![free], |r| r.get(0))
+            .optional()?;
+        let Some(id) = id else { return Ok(free) };
+        let held: std::collections::HashSet<String> =
+            column(conn, "SELECT face_id FROM collection_members WHERE collection_id = ?1", id)?.into_iter().collect();
+        if styles.iter().all(|s| held.contains(&s.id) || here(s).is_some_and(|f| held.contains(&f))) {
+            return Ok(free);
+        }
+        free = format!("{} {n}", name.chars().take(crate::db::MAX_NAME - 8).collect::<String>());
+        n += 1;
+    }
+}
+
+/// Put styles that have just arrived into the collections waiting for them,
+/// whether from the same file or another version of it.
+pub(crate) fn fill_awaited(conn: &Connection) -> Result<()> {
+    let waiting: Vec<(i64, StyleData)> = {
+        let mut stmt =
+            conn.prepare("SELECT collection_id, face_id, family, style, postscript_name FROM awaited_styles")?;
+        let rows = stmt.query_map([], |r| {
+            let s = StyleData { id: r.get(1)?, family: r.get(2)?, style: r.get(3)?, postscript_name: r.get(4)? };
+            Ok((r.get(0)?, s))
+        })?;
+        rows.collect::<Result<_>>()?
+    };
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let (ids, by_name) = styles_here(conn)?;
+    for (collection, s) in waiting {
+        if !ids.contains(&s.id) {
+            let Some(face) = style_key(&s).and_then(|k| by_name.get(&k)) else { continue };
+            conn.execute(
+                "INSERT OR IGNORE INTO collection_members (collection_id, face_id, added_at)
+                 SELECT collection_id, ?3, added_at FROM collection_members WHERE collection_id = ?1 AND face_id = ?2",
+                params![collection, s.id, face],
+            )?;
+            conn.execute(
+                "DELETE FROM collection_members WHERE collection_id = ?1 AND face_id = ?2",
+                params![collection, s.id],
+            )?;
+        }
+        conn.execute("DELETE FROM awaited_styles WHERE collection_id = ?1 AND face_id = ?2", params![collection, s.id])?;
+    }
+    Ok(())
 }
 
 fn find_or_create(conn: &Connection, table: &str, name: &str, changed: &mut usize) -> Result<i64> {
@@ -377,7 +493,7 @@ mod tests {
         // Same Lora file, a newer Inter.
         let mut b = library(&[face("a1", "Lora"), face("b2", "Inter")]);
         let r = b.import_data(&carry(&a)).unwrap();
-        assert_eq!(r, Imported { tags: 1, collections: 1, pairings: 1, missing_styles: 1, changed: true });
+        assert_eq!(r, Imported { tags: 1, collections: 1, pairings: 1, missing_styles: 1, changed: true, shared: None });
         assert_eq!(b.tags().unwrap()[0].families, ["lora"]);
         let mut ids = b.collections().unwrap()[0].face_ids.clone();
         ids.sort();
@@ -446,6 +562,57 @@ mod tests {
         c.import_data(&data).unwrap();
         let tags = c.tags().unwrap();
         assert_eq!((tags[0].source.as_str(), tags[0].families.as_slice()), ("user", &s(&["mine"])[..]));
+    }
+
+    fn give(from: &Index, name: &str) -> LibraryData {
+        let id = from.collections().unwrap().iter().find(|c| c.name == name).unwrap().id;
+        read(&serde_json::to_vec(&from.export_collection(id).unwrap().unwrap()).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_shared_collection_arrives_on_its_own() {
+        let mut a = library(&[face("a1", "Lora"), face("a2", "Inter")]);
+        a.create_tag("Book", &s(&["Lora"])).unwrap().unwrap();
+        a.create_collection("Client", &s(&["a1", "a2", "nameless"])).unwrap().unwrap();
+        a.create_collection("Private", &s(&["a1"])).unwrap().unwrap();
+        let data = give(&a, "Client");
+        assert!(data.tags.is_empty() && data.pairings.is_empty(), "only what was shared");
+        assert_eq!((data.collections.len(), data.collections[0].styles.len()), (1, 2));
+
+        // They have a Client of their own, and only one of the fonts.
+        let mut b = library(&[face("a1", "Lora"), face("b9", "Other")]);
+        b.create_collection("client", &s(&["b9"])).unwrap().unwrap();
+        let r = b.import_data(&data).unwrap();
+        assert_eq!((r.missing_styles, r.changed), (1, true));
+        let cols = b.collections().unwrap();
+        assert_eq!(cols[0].face_ids, ["b9"], "theirs is untouched");
+        assert_eq!((cols[1].name.as_str(), r.shared), ("Client 2", Some(cols[1].id)));
+        assert_eq!((cols[1].face_ids.as_slice(), cols[1].missing.as_slice()), (&s(&["a1"])[..], &s(&["Inter"])[..]));
+
+        // Passed on again, it still names the font that isn't here.
+        assert_eq!(give(&b, "Client 2").collections[0].styles.len(), 2);
+
+        // Opening it twice makes no second copy.
+        let again = b.import_data(&data).unwrap();
+        assert_eq!((again.changed, again.shared, b.collections().unwrap().len()), (false, r.shared, 2));
+
+        // Another version of the missing font takes its place.
+        b.upsert_faces(&[face("b2", "Inter")]).unwrap();
+        let c = &b.collections().unwrap()[1];
+        assert!(c.missing.is_empty() && c.face_ids.contains(&"b2".to_string()) && c.face_ids.len() == 2);
+        assert!(!b.import_data(&data).unwrap().changed);
+    }
+
+    #[test]
+    fn missing_styles_can_be_forgotten() {
+        let mut a = library(&[face("a1", "Lora"), face("a2", "Inter")]);
+        a.create_collection("Client", &s(&["a1", "a2"])).unwrap().unwrap();
+        let mut b = library(&[face("a1", "Lora")]);
+        let id = b.import_data(&give(&a, "Client")).unwrap().shared.unwrap();
+        b.forget_missing(id).unwrap();
+        b.upsert_faces(&[face("a2", "Inter")]).unwrap();
+        let c = &b.collections().unwrap()[0];
+        assert_eq!((c.face_ids.as_slice(), c.missing.len()), (&s(&["a1"])[..], 0));
     }
 
     #[test]

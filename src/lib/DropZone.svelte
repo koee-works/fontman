@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { getCurrentWebview } from '@tauri-apps/api/webview';
-  import { describePaths } from './dropped';
+  import { describePaths, isDataFile } from './dropped';
   import Icon from './ui/Icon.svelte';
 
   // Files dragged in from the desktop, anywhere on the window. Dragging
@@ -29,7 +29,13 @@
     <div class="card">
       <Icon name="folder-plus" size={24} />
       <p class="title">Drop to add {describePaths(over)}</p>
-      <p class="help">Fonts and ZIP files are copied into your library. Folders stay where they are.</p>
+      <p class="help">
+        {#if over.every(isDataFile)}
+          Its collections are added to yours. Nothing you have is changed.
+        {:else}
+          Fonts and ZIP files are copied into your library. Folders stay where they are.
+        {/if}
+      </p>
     </div>
   </div>
 {/if}

@@ -7,6 +7,7 @@
   import {
     api,
     type Collection,
+    type ImportedData,
     type ConflictReport,
     type Tag,
     type FaceDetail,
@@ -42,8 +43,10 @@
   import PromptDialog from './lib/ui/PromptDialog.svelte';
   import CollectionMenu from './lib/ui/CollectionMenu.svelte';
   import ShareCollection from './lib/ShareCollection.svelte';
+  import { openUrl } from '@tauri-apps/plugin-opener';
+  import { googleLink } from './lib/share';
   import DropZone from './lib/DropZone.svelte';
-  import { addedText, describePaths, problemText } from './lib/dropped';
+  import { addedText, describePaths, isDataFile, problemText } from './lib/dropped';
   import Duplicates from './lib/Duplicates.svelte';
   import Compare from './lib/Compare.svelte';
   import FamilyContextMenu from './lib/FamilyContextMenu.svelte';
@@ -697,7 +700,14 @@
    * Files, folders and ZIPs dropped on the window. Like adding a folder, it
    * ends on a view of just the new fonts, unless you've gone elsewhere since.
    */
-  async function addDropped(paths: string[]) {
+  async function addDropped(dropped: string[]) {
+    const data = dropped.filter(isDataFile);
+    for (const path of data) {
+      settingsOpen = false;
+      tell(await received(() => api.importDroppedData(path)));
+    }
+    const paths = dropped.filter((p) => !isDataFile(p));
+    if (!paths.length) return;
     if (adding !== null) {
       notify({ tone: 'warning', text: `Still adding ${adding}. Drop the rest when it's done.` });
       return;
@@ -758,17 +768,32 @@
   }
 
   /** Add an exported file's tags, collections and pairings. Null if cancelled. */
-  async function importData(): Promise<Said> {
+  const importData = () => received(api.importLibraryData);
+
+  /** What a file held. A shared collection is shown, rather than described. */
+  async function received(read: () => Promise<ImportedData | null>): Promise<Said> {
     try {
-      const r = await api.importLibraryData();
+      const r = await read();
       if (!r) return null;
       if (r.changed) {
         [tags, collections] = await Promise.all([api.listTags(), api.listCollections()]);
         await viewer.loadPairings();
       }
+      const gift = r.shared === null ? undefined : collections.find((c) => c.id === r.shared);
+      if (gift) {
+        settingsOpen = false;
+        query = '';
+        libQuery.clear();
+        showCollection(gift);
+        notify({
+          tone: 'info',
+          text: r.changed ? `Added the collection ${gift.name}.` : `You already have this collection, as ${gift.name}.`,
+        });
+        return null;
+      }
       const held = `${count(r.tags, 'tag')}, ${count(r.collections, 'collection')} and ${count(r.pairings, 'pairing')}`;
       const missing = r.missingStyles
-        ? ` ${count(r.missingStyles, 'style')} in those collections ${r.missingStyles === 1 ? "isn't" : "aren't"} in your library. Add the same font files and they'll appear.`
+        ? ` ${count(r.missingStyles, 'style')} in those collections ${r.missingStyles === 1 ? "isn't" : "aren't"} in your library. Add the fonts and they'll appear.`
         : '';
       return {
         tone: 'info',
@@ -1079,7 +1104,23 @@
     }
   }
 
-  /** The collection being shared as a picture or a list. */
+  /** Families the collection on screen is missing that Google Fonts has. */
+  let missingOnGoogle = $state.raw<ReadonlySet<string>>(new Set());
+  $effect(() => {
+    const names = currentCollection?.missing ?? [];
+    missingOnGoogle = new Set();
+    if (names.length) void api.onGoogleFonts(names).then((g) => (missingOnGoogle = new Set(g))).catch(() => {});
+  });
+  async function forgetMissing(c: Collection) {
+    try {
+      await api.forgetMissing(c.id);
+      collections = await api.listCollections();
+    } catch (e) {
+      notify({ tone: 'error', text: String(e) });
+    }
+  }
+
+  /** The collection being shared as a picture, a list or a file. */
   let sharing = $state.raw<Collection | null>(null);
   let shareOpen = $state(false);
   function shareCollection(c: Collection) {
@@ -1459,6 +1500,7 @@
       add({ id: 'font.body', group: 'Font', title: `Try ${name} as body text`, keywords: 'style viewer', run: () => tryInViewer('body') });
     }
     // Collections and tags
+    add({ id: 'collection.open', group: 'Collections', title: 'Open a shared collection…', keywords: 'import json file', run: async () => tell(await importData()) });
     add({ id: 'collection.new', group: 'Collections', title: 'New collection…', run: () => newCollection() });
     for (const col of collections) add({ id: `collection.go.${col.id}`, group: 'Collections', title: `Go to ${col.name}`, run: () => showCollection(col) });
     for (const col of collections)
@@ -1735,6 +1777,7 @@
     <section aria-labelledby="collections-heading">
       <div class="group-head">
         <h2 id="collections-heading" class="group">Collections</h2>
+        <IconButton icon="import-file" size="sm" label="Open a shared collection" onclick={async () => tell(await importData())} />
         <IconButton icon="bookmark-plus" size="sm" label="New collection" onclick={() => newCollection()} />
       </div>
       {#if collections.length}
@@ -1974,6 +2017,21 @@
           {/if}
           <Menu label="Actions for {c.name}" items={collectionMenu(c).slice(3)} />
         </div>
+        {#if c.missing.length}
+          <Callout>
+            Not in your library:
+            {#each c.missing.slice(0, 12) as f, i (f)}{i ? ', ' : ''}{#if missingOnGoogle.has(f)}<button
+                  class="missing-link"
+                  title="Open {f} on Google Fonts"
+                  onclick={() => openUrl(googleLink(f))}>{f}</button>{:else}{f}{/if}{/each}{c.missing.length > 12
+              ? ` and ${(c.missing.length - 12).toLocaleString()} more`
+              : ''}. Add {c.missing.length === 1 ? 'it' : 'them'} to your library and
+            {c.missing.length === 1 ? 'it joins' : 'they join'} this collection.
+            {#snippet action()}
+              <Button size="sm" variant="ghost" onclick={() => forgetMissing(c)}>Leave {c.missing.length === 1 ? 'it' : 'them'} out</Button>
+            {/snippet}
+          </Callout>
+        {/if}
       {/if}
 
       {#if currentAdded}
@@ -2408,7 +2466,7 @@
 </ConfirmDialog>
 
 {#if sharing}
-  <ShareCollection bind:open={shareOpen} name={sharing.name} faceIds={sharing.faceIds} {families} />
+  <ShareCollection bind:open={shareOpen} id={sharing.id} name={sharing.name} faceIds={sharing.faceIds} {families} />
 {/if}
 
 <SettingsWindow bind:open={settingsOpen}>
@@ -2927,6 +2985,11 @@
   }
   .spacer {
     flex: 1;
+  }
+  .missing-link {
+    color: var(--cyan);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .hint {
     margin: var(--s-1) var(--s-2) 0;

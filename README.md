@@ -114,7 +114,8 @@ Other tools sit under **Tools** in the sidebar:
 
 - **Collections** group styles you use together for a project, so you can switch
   them all on and off at once. **Share** turns one into a picture of its fonts, and
-  a list with links, to send to someone. The font files aren't included.
+  a list with links, to send to someone. For other Font Manager users, save it as a
+  file they can drop on their window. The font files aren't included.
 - **Tags** label families however you like, such as Headlines, Body or Client work.
   Filter by them in the bar above the list.
 - **Drag and drop.** Drag a family onto a collection or tag in the sidebar.
