@@ -566,6 +566,49 @@ the family. The target highlights while you're over it, and Escape cancels.
 A plain click still opens the inspector; a drag starts only once the pointer
 has moved a few pixels.
 
+### The fontman command
+
+`fontman` finds fonts and switches them on and off from a terminal, a script or an
+AI tool that can run commands. It opens the app's own library, so it works with the
+app open or closed.
+
+| Command | What it does |
+|---|---|
+| `fontman search grotesk --weight 700` | Families with a matching style. Also filters by `--category`, `--script`, `--feature`, `--tag`, `--collection`, `--on`, `--off`, `--italic`, `--variable`, `--monospaced` |
+| `fontman show Inter` | Styles, features, axes, scripts, tags and collections |
+| `fontman on "Inter Bold"` | Switch styles on. `off` switches off. Both take `--collection`, `--tag` and `--dry-run` |
+| `fontman match fonts.txt` | Check a list of names, one per line (`-` reads input). `--on` also switches them on |
+| `fontman collections`, `fontman tags` | List them |
+
+- **For scripts:** `--json` prints data. Exit code 0 means done, 1 that something
+  wasn't found or failed, 2 a mistake in the command. File paths are left out unless
+  you add `--paths`.
+- **Names:** a family, a style, a PostScript name, a full name, or the start of an id.
+  Case, spaces and punctuation don't matter. A name that isn't there is never
+  replaced by a close one; close ones are only suggested. When different files share
+  a name, one in use wins, otherwise it lists them to choose from (`matching.rs`).
+- **With the app open:** the app checks once a second for changes made by another
+  program (`outside.rs`), shows them, and offers Undo for fonts they switched.
+- **Taking turns:** every change holds `switch.lock` in the data folder from reading
+  the ledger to writing it, in the app and the command alike (`switch.rs`).
+- **Library format:** the database's `user_version` must match the command's. Only the
+  app creates or migrates a library, because it backs it up first.
+- **New fonts:** the command doesn't scan. Fonts added while the app is closed appear
+  after it next opens.
+
+The installers carry it. Linux packages put it in `/usr/bin`. On Windows, macOS and
+for the AppImage, **Settings → Library → Command line** copies it to a folder that
+terminals search, and the app refreshes that copy after an update. To build
+installers with it:
+
+```sh
+scripts/build-command.sh
+npm run tauri build -- --config src-tauri/tauri.release.conf.json
+```
+
+To try it without the app, `cargo run -p fontman --example make_library -- <data folder>
+<font folder>` makes a library, and `FONTMAN_DATA_DIR` points the command at it.
+
 ### Updating
 
 Installed copies update in place, and keep everything: watched folders,
@@ -600,7 +643,8 @@ Why nothing is lost:
   backed up; they're rebuilt as needed.
 
 **Releasing an update:** bump the version in `package.json`,
-`src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, run the Release
+the root `Cargo.toml` (shared by the app and the command) and
+`src-tauri/tauri.conf.json`, run the Release
 workflow, then publish its draft. The workflow signs the update files with the
 `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository
 secrets and attaches `latest.json`, which installed copies read from the latest
@@ -639,8 +683,9 @@ Everything below was run, not just written. Linux is where it ran.
 | Collections, waterfall, pairings | Driven through the real UI on Linux: creating collections from a card and the inspector, the collection view in both layouts, waterfall in both modes, saving, editing and comparing pairings, in light and dark. Rename, delete, name checks, scroll sync and export were checked in a browser against mocked IPC |
 | Targeted rescan | Driven through the UI: per-folder rescan, a subfolder via the picker, rename and delete handling, progress, and refusal of folders outside the library |
 | End to end on Linux | Driven through the real UI under a virtual display: preview of static, variable and collection faces; family and single-face activation confirmed by `fc-list`; family toggles showing all, some or none; state survives restart and full rescan; glyph map scrolled through 44,810 characters |
-| macOS activation | **Not compiled.** No macOS target was available. `list_active` is a deliberate stub (see below) |
-| Windows activation | **Not compiled.** Same reason |
+| macOS activation | Compiles in the release workflow. **Never run.** `list_active` is a deliberate stub (see below) |
+| Windows activation | `scripts/check-windows-switching.ps1`, run by the Test workflow on every push: switches two styles on and off on Windows and asks Windows each time whether it sees them. **Not yet checked with design apps open** |
+| The fontman command | Tests run the built program on Linux and Windows, including six at once on Linux. Real app on Linux: fonts switched by the command show within seconds, with Undo |
 
 To rerun the extraction check yourself:
 
@@ -671,10 +716,10 @@ What made the difference, in order of impact:
 1. **Virtualised family list.** Only rows near the viewport exist. Rows are
    measured as they appear, and the scroll position is corrected when a row
    above the viewport turns out taller or shorter than estimated.
-2. **No `fc-cache -f` on Linux.** Forcing makes fontconfig sleep ~2 s to outlast
-   timestamp granularity. The quick update takes ~10 ms; the cache is then
-   checked against the links on disk (~11 ms) and forced only on a mismatch.
-   80 rapid add/remove cycles were all picked up correctly without forcing.
+2. **No `fc-cache` on Linux unless it's needed.** It makes fontconfig sleep ~2 s to
+   outlast timestamp granularity. Fontconfig rereads a changed folder by itself, so
+   after a change the app asks `fc-list` (~11 ms) whether it sees exactly the links
+   on disk, and forces a rebuild only on a mismatch.
 3. **Toggles patch local state** instead of reloading every family (megabytes
    at this size). Only the changed families re-render.
 4. **A row must stay visible ~120 ms before its font loads**, so flinging past
@@ -722,8 +767,7 @@ npm run tauri dev
    catalog loads and a download works. Only the mock has been exercised so far.
 2. **Check the key lands in the keychain** on each platform (Settings says where
    it went).
-3. **Compile `activate/macos.rs` and `activate/windows.rs`.** Written against the
-   documented APIs but never seen by a compiler. Expect small fixes.
+3. **Run `activate/macos.rs` on a Mac.** It compiles, but has never switched a font.
 4. **Finish `MacActivator::list_active`.** It returns an empty list on purpose.
    Startup reconciliation trusts this list, and a wrong answer silently corrupts
    state. With the stub, the effect is harmless — every active font is
@@ -754,6 +798,9 @@ crates/font-core/      Everything substantive; no Tauri dependency
                        collections, tags, saved pairings, duplicate groups
   scan.rs              Parallel, incremental scanning with progress
   activate/            Platform activation behind one trait
+  switch.rs            Switching styles on and off, one program at a time
+  matching.rs          Finding the styles a name asks for
+crates/fontman/        The fontman command
 src-tauri/src/lib.rs   State, the font:// protocol, IPC commands
 src-tauri/src/google_cmds.rs  Settings, key, catalog, downloads, preview proxy
 src-tauri/src/secrets.rs      Keychain storage with a private-file fallback

@@ -64,7 +64,9 @@ impl Setup {
     }
     #[cfg(target_os = "linux")]
     fn linked(&self) -> usize {
-        std::fs::read_dir(self.dir.path().join("home/fonts")).map(|d| d.count()).unwrap_or(0)
+        // Only ours: some versions of fontconfig leave a file of their own.
+        let links = std::fs::read_dir(self.dir.path().join("home/fonts")).into_iter().flatten().flatten();
+        links.filter(|e| e.file_name().to_string_lossy().starts_with("fm-")).count()
     }
 }
 

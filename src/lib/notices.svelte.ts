@@ -12,7 +12,7 @@ export interface NoticeAction {
   label: string;
   /** The keyboard shortcut for the same action, shown beside the label. */
   shortcut?: string;
-  run: () => void;
+  run: () => void | Promise<void>;
 }
 
 export interface NoticeInput {

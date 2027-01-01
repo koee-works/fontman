@@ -139,6 +139,20 @@ Google asks for a free API key. **Settings → Google Fonts** walks you through
 getting one. The key is kept in your system's keychain where there is one, and
 Font Manager talks to Google only to fetch the catalog and the font files.
 
+## From a terminal
+
+The `fontman` command finds fonts and switches them on and off without opening the
+app. Scripts and AI tools that can run commands can use it too.
+
+```sh
+fontman search grotesk --weight 700
+fontman on "Inter Bold"
+fontman match fonts.txt
+```
+
+Linux packages include it. On Windows, macOS or the AppImage, choose **Add command**
+in **Settings → Library**. Type `fontman help` for the rest.
+
 ## Make it yours
 
 Open **Settings** with Ctrl+, (⌘+, on a Mac), or the gear in the status bar. You can

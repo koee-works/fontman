@@ -4,9 +4,9 @@
 //! rather than copies so activation is instant regardless of font size and so
 //! a stale link is obviously ours.
 //!
-//! `fc-cache` is the expensive part and it is per-invocation, not per-font —
+//! Checking the cache is the expensive part and it is per-invocation, not per-font —
 //! which is why [`super::ActivationService::activate_many`] exists. Activating
-//! a 200-face family one at a time would run it 200 times.
+//! a 200-face family one at a time would do it 200 times.
 
 use super::{ActivationError, FontActivator, Result};
 use std::collections::HashSet;
@@ -107,18 +107,15 @@ impl FontActivator for LinuxActivator {
     }
 
     fn notify_change(&self) -> Result<()> {
-        // Never `fc-cache -f` by default: forcing a rebuild makes fontconfig
-        // sleep ~2 s to outlast filesystem timestamp granularity, which made
-        // every toggle take two seconds. Without -f it takes ~10 ms and picks
-        // up the change, because adding or removing a link updates the folder's
-        // mtime. On filesystems with coarse timestamps two quick changes can
-        // share one, so verify, and force only when the cache disagrees.
-        if !run_fc_cache(&["-q"], &self.font_dir) {
-            return Ok(()); // fontconfig not installed: nothing to notify
-        }
+        // Adding or removing a link changes the folder's mtime, and fontconfig
+        // rereads a changed folder by itself the next time any program asks.
+        // fc-list is such a program, so asking it both checks and, normally,
+        // is all it takes. fc-cache would sleep 2 s to outlast filesystem
+        // timestamp granularity, so it's only for when that check fails: on
+        // filesystems with coarse timestamps two quick changes can share one.
         if !self.cache_matches_disk() {
-            tracing::info!("fontconfig cache stale after quick update; forcing rebuild");
-            run_fc_cache(&["-q", "-f"], &self.font_dir);
+            tracing::info!("fontconfig cache stale; forcing rebuild");
+            force_fc_cache(&self.font_dir);
         }
         Ok(())
     }
@@ -164,19 +161,14 @@ fn is_ours(path: &Path) -> bool {
         .is_some_and(|n| n.starts_with("fm-"))
 }
 
-/// Returns false when fc-cache isn't available at all.
-fn run_fc_cache(flags: &[&str], dir: &Path) -> bool {
-    match Command::new("fc-cache").args(flags).arg(dir).status() {
-        Ok(s) => {
-            if !s.success() {
-                tracing::warn!(code = ?s.code(), "fc-cache exited non-zero");
-            }
-            true
+fn force_fc_cache(dir: &Path) {
+    // Output is captured: it would land in the middle of a command's own.
+    match Command::new("fc-cache").arg("-f").arg(dir).output() {
+        Ok(out) if !out.status.success() => {
+            tracing::warn!(error = %String::from_utf8_lossy(&out.stderr), "fc-cache failed");
         }
-        Err(e) => {
-            tracing::warn!(error = %e, "fc-cache not available");
-            false
-        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "fc-cache not available"),
     }
 }
 

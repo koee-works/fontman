@@ -845,15 +845,19 @@
     const switched = (to: boolean) => [...now].filter(([id, on]) => on === to && before.get(id) === !to).map(([id]) => id);
     const on = switched(true);
     const off = switched(false);
-    // Both at once is rare; each stays undoable with Ctrl/⌘+Z.
     const undoOff = off.length ? undoable(off, false) : undefined;
     const undoOn = on.length ? undoable(on, true) : undefined;
+    // The message covers both, so its button takes back both.
+    const action =
+      undoOn && undoOff
+        ? { ...undoOn, run: async () => { await undoOn.run(); await undoOff.run(); } }
+        : (undoOn ?? undoOff);
     const parts = [
       on.length ? `activated ${describeFaces(on)}` : '',
       off.length ? `deactivated ${describeFaces(off)}` : '',
     ].filter(Boolean);
     if (parts.length) {
-      notify({ tone: 'info', topic: 'activation', text: `Another program ${parts.join(' and ')}.`, action: undoOn ?? undoOff });
+      notify({ tone: 'info', topic: 'activation', text: `Another program ${parts.join(' and ')}.`, action });
     }
   }
 
