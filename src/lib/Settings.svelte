@@ -6,7 +6,7 @@
   import { onMount } from 'svelte';
   import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
   import { updates, RELEASES_URL } from './updates.svelte';
-  import { api, type GoogleSettings, type Tag, type WatchStatus } from './api';
+  import { api, type CommandStatus, type GoogleSettings, type Tag, type WatchStatus } from './api';
   import TagManager from './TagManager.svelte';
   import { theme, type Appearance, type ThemePreference } from './theme.svelte';
   import { motion, type Motion } from './motion.svelte';
@@ -64,6 +64,23 @@
   let settings = $state<GoogleSettings | null>(null);
   let watch = $state<WatchStatus | null>(null);
   let watchError = $state<string | null>(null);
+
+  // The fontman command: whether terminals can find it.
+  let command = $state<CommandStatus | null>(null);
+  let commandError = $state<string | null>(null);
+  let commandBusy = $state(false);
+  api.commandStatus().then((c) => (command = c)).catch(() => {});
+  async function setCommand(on: boolean) {
+    commandError = null;
+    commandBusy = true;
+    try {
+      command = await api.setCommand(on);
+    } catch (e) {
+      commandError = String(e);
+    } finally {
+      commandBusy = false;
+    }
+  }
 
   async function setWatching(on: boolean) {
     watchError = null;
@@ -186,6 +203,7 @@
     { page: 'about', id: 'set-version', title: 'Version and updates', words: 'about update upgrade new version check install restart' },
     { page: 'about', id: 'set-auto-update', title: 'Check for updates at startup', words: 'automatic update' },
     { page: 'library', id: 'set-move', title: 'Export and import', words: 'tags collections pairings library data file backup restore move computer' },
+    { page: 'library', id: 'set-command', title: 'Command line', words: 'fontman terminal shell script cli ai tool' },
     { page: 'about', id: 'set-backups', title: 'Your data and backups', words: 'backup restore settings library folder data' },
     { page: 'about', id: 'set-credits', title: 'Theme credits and licences', words: 'mit licence license' },
     { page: 'about', id: 'set-icons', title: 'Icons', words: 'lucide feather isc licence license credits' },
@@ -418,6 +436,35 @@
       </div>
       {#if moved}
         <Callout tone={moved.tone} variant="box">{moved.text}</Callout>
+      {/if}
+      {#if command && command.state !== 'missing'}
+        <div class="setting" id="set-command" class:flash={flash === 'set-command'}>
+          <div class="text">
+            <p class="label">Command line</p>
+            <p class="help" aria-live="polite">
+              {#if command.state === 'ready'}
+                Use <code>fontman</code> in a terminal to find fonts and switch them on and off. Type
+                <code>fontman help</code> to see how.
+              {:else if command.state === 'notOnPath'}
+                <code>fontman</code> is set up, but terminals don't look in its folder. Add the folder
+                of {command.path} to your PATH.
+              {:else if command.state === 'taken'}
+                Another program called fontman is already at {command.path}, so it was left alone.
+              {:else}
+                Add the <code>fontman</code> command, to find fonts and switch them on and off from a
+                terminal, a script or an AI tool.
+              {/if}
+            </p>
+          </div>
+          {#if command.state === 'available'}
+            <Button size="sm" disabled={commandBusy} onclick={() => setCommand(true)}>Add command</Button>
+          {:else if command.removable}
+            <Button size="sm" disabled={commandBusy} onclick={() => setCommand(false)}>Remove command</Button>
+          {/if}
+        </div>
+      {/if}
+      {#if commandError}
+        <Callout tone="error" variant="box">{commandError}</Callout>
       {/if}
     {:else if page === 'google'}
       <p>

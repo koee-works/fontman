@@ -221,6 +221,11 @@ const SCRIPTS: &[(&str, &str)] = &[
     ("math", "∀∃∈∑∫√∞⊂⊕⟨"),
 ];
 
+/// Every writing system [`scripts`] can report.
+pub fn script_ids() -> impl Iterator<Item = &'static str> {
+    SCRIPTS.iter().map(|(id, _)| *id)
+}
+
 /// The writing systems a face covers.
 pub fn scripts(face: &Face) -> Vec<String> {
     SCRIPTS

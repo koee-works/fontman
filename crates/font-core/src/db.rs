@@ -253,7 +253,35 @@ impl Index {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
         migrate(&conn)?;
+        // Never lowered: an older app opening a newer library still works,
+        // and mustn't claim to have rewritten it.
+        if format_version(&conn)? < FORMAT {
+            conn.pragma_update(None, "user_version", FORMAT)?;
+        }
         Ok(Self { conn })
+    }
+
+    /// Open the app's library from another program, such as the `fontman`
+    /// command. Only the app creates or updates a library, because it backs
+    /// the old one up first, so this refuses one in any other format.
+    pub fn open_existing(path: &Path) -> std::result::Result<Self, OpenError> {
+        if !path.is_file() {
+            return Err(OpenError::NoLibrary);
+        }
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(path, flags)?;
+        conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;")?;
+        match format_version(&conn)?.cmp(&FORMAT) {
+            std::cmp::Ordering::Less => Err(OpenError::OlderLibrary),
+            std::cmp::Ordering::Equal => Ok(Self { conn }),
+            std::cmp::Ordering::Greater => Err(OpenError::NewerLibrary),
+        }
+    }
+
+    /// A number that changes when another program has changed the library.
+    /// Changes made through this same `Index` don't count.
+    pub fn outside_changes(&self) -> Result<i64> {
+        self.conn.query_row("PRAGMA data_version", [], |r| r.get(0))
     }
 
     pub fn open_in_memory() -> Result<Self> {
@@ -1043,6 +1071,26 @@ fn repair(conn: &Connection) -> Result<usize> {
     )
 }
 
+/// The library's format, kept in SQLite's `user_version`. Raise it with any
+/// change to the tables that another program reading them would trip over.
+const FORMAT: i64 = 1;
+
+fn format_version(conn: &Connection) -> Result<i64> {
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0))
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("There's no font library yet. Open Font Manager once to create it.")]
+    NoLibrary,
+    #[error("The font library is from an older version. Open Font Manager once to update it.")]
+    OlderLibrary,
+    #[error("The font library is from a newer version. Update this program to match Font Manager.")]
+    NewerLibrary,
+    #[error("Can't read the font library: {0}")]
+    Db(#[from] DbError),
+}
+
 /// Indexes written before the files table existed: seed it from faces, or
 /// the first repair would treat every face as orphaned.
 fn migrate(conn: &Connection) -> Result<()> {
@@ -1560,5 +1608,30 @@ mod tests {
         let stats = idx.known_stats().unwrap();
         assert_eq!(stats.len(), 1);
         assert_eq!(stats[Path::new("/f/Coll.ttc")], (10, 1));
+    }
+
+    #[test]
+    fn other_programs_open_only_a_library_in_this_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite");
+        assert!(matches!(Index::open_existing(&path), Err(OpenError::NoLibrary)));
+        assert!(!path.exists(), "looking mustn't create one");
+
+        let mut app = Index::open(&path).unwrap();
+        let other = Index::open_existing(&path).unwrap();
+
+        // Each sees the other's changes as outside ones, and not its own.
+        let before = app.outside_changes().unwrap();
+        app.create_collection("Mine", &[]).unwrap().unwrap();
+        assert_eq!(app.outside_changes().unwrap(), before);
+        other.conn().execute("DELETE FROM collections", []).unwrap();
+        assert_ne!(app.outside_changes().unwrap(), before);
+
+        app.conn().pragma_update(None, "user_version", FORMAT + 1).unwrap();
+        assert!(matches!(Index::open_existing(&path), Err(OpenError::NewerLibrary)));
+        drop(Index::open(&path).unwrap());
+        assert!(matches!(Index::open_existing(&path), Err(OpenError::NewerLibrary)), "never lowered");
+        app.conn().pragma_update(None, "user_version", 0).unwrap();
+        assert!(matches!(Index::open_existing(&path), Err(OpenError::OlderLibrary)));
     }
 }

@@ -16,11 +16,13 @@ pub mod features;
 pub mod google;
 pub mod health;
 pub mod install;
+pub mod matching;
 pub mod model;
 pub mod outline;
 pub mod parse;
 pub mod scan;
 pub mod sfnt;
+pub mod switch;
 pub mod traits;
 pub mod transfer;
 
@@ -102,6 +104,8 @@ pub struct Paths {
     /// Where extracted collection faces live. Disposable: deleting it costs
     /// only the CPU to re-extract.
     pub font_cache: PathBuf,
+    /// Locked while fonts are switched on or off; see [`switch`].
+    pub switch_lock: PathBuf,
 }
 
 impl Paths {
@@ -109,6 +113,7 @@ impl Paths {
         Self {
             index_db: app_data_dir.join("index.sqlite"),
             font_cache: app_data_dir.join("materialized"),
+            switch_lock: app_data_dir.join("switch.lock"),
         }
     }
 }

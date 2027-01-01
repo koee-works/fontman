@@ -6,18 +6,21 @@
 //! through [`blocking`], and the preview protocol does the same, so a 20 MB
 //! CJK extraction never stalls the UI or another request.
 
+mod command_line;
 mod google_cmds;
 mod library_cmds;
 mod secrets;
 mod theme_cmds;
 mod upgrade;
+mod outside;
 mod watch;
 
-use font_core::activate::{platform_activator, ActivationHandle, ActivationService, FontActivator};
+use font_core::activate::{platform_activator, FontActivator};
 use font_core::db::Index;
+use font_core::switch::{Switched, Switcher};
 use font_core::{family, scan, FaceRecord, FamilyActivation, Paths};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -27,10 +30,7 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct AppState {
     pub(crate) google: google_cmds::GoogleState,
     index: Mutex<Index>,
-    activation: ActivationService<Box<dyn FontActivator>>,
-    /// Folders the OS manages. Faces under these are previewable but never
-    /// toggled — there is no API to "deactivate" a system font.
-    installed_roots: Vec<PathBuf>,
+    switcher: Switcher<Box<dyn FontActivator>>,
     scanning: AtomicBool,
     /// Held for the whole of a scan, so scans queue rather than collide: a
     /// rescan asked for while the folder watcher is scanning waits its turn.
@@ -42,7 +42,7 @@ pub struct AppState {
 
 impl AppState {
     pub(crate) fn is_installed_path(&self, path: &Path) -> bool {
-        self.installed_roots.iter().any(|r| path.starts_with(r))
+        self.switcher.is_installed(path)
     }
 
     pub(crate) fn index(&self) -> std::sync::MutexGuard<'_, Index> {
@@ -52,9 +52,7 @@ impl AppState {
     }
 
     fn is_installed(&self, face: &FaceRecord) -> bool {
-        self.installed_roots
-            .iter()
-            .any(|r| face.file_path.starts_with(r))
+        self.switcher.is_installed(&face.file_path)
     }
 }
 
@@ -205,14 +203,6 @@ struct ScanFailure {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ToggleResult {
-    id: String,
-    ok: bool,
-    error: Option<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 struct FaceDetail {
     #[serde(flatten)]
     record: FaceRecord,
@@ -243,7 +233,7 @@ async fn library_status(app: AppHandle) -> CmdResult<LibraryStatus> {
             .roots()?
             .into_iter()
             .map(|p| RootInfo {
-                installed: st.installed_roots.contains(&p),
+                installed: st.switcher.installed_roots().contains(&p),
                 exists: p.exists(),
                 path: p.to_string_lossy().into_owned(),
             })
@@ -395,7 +385,7 @@ async fn add_root(app: AppHandle, path: String) -> CmdResult<()> {
 async fn remove_root(app: AppHandle, path: String) -> CmdResult<usize> {
     blocking(app, move |st| {
         let p = PathBuf::from(&path);
-        if st.installed_roots.contains(&p) {
+        if st.switcher.installed_roots().contains(&p) {
             return Err("System font folders can't be removed from the library.".to_string().into());
         }
         let outcome = st.index().remove_root(&p)?;
@@ -574,103 +564,14 @@ async fn set_faces_active(
     app: AppHandle,
     ids: Vec<String>,
     active: bool,
-) -> CmdResult<Vec<ToggleResult>> {
+) -> CmdResult<Vec<Switched>> {
     blocking(app, move |st| set_active(st, &ids, active)).await
 }
 
-/// Activate or deactivate library faces, recording each in the ledger.
-/// Shared by the toggle command and Google's download-and-activate.
-pub(crate) fn set_active(
-    st: &AppState,
-    ids: &[String],
-    active: bool,
-) -> CmdResult<Vec<ToggleResult>> {
-    {
-        let mut results = Vec::with_capacity(ids.len());
-        let (faces, ledger) = {
-            let idx = st.index();
-            let mut faces = Vec::new();
-            for id in ids {
-                match idx.face(id)? {
-                    Some(f) if st.is_installed(&f) => results.push(ToggleResult {
-                        id: id.clone(),
-                        ok: false,
-                        error: Some("installed by the system; it cannot be toggled here".into()),
-                    }),
-                    Some(f) => faces.push(f),
-                    None => results.push(ToggleResult {
-                        id: id.clone(),
-                        ok: false,
-                        error: Some("face is no longer in the library".into()),
-                    }),
-                }
-            }
-            (faces, idx.active_handles()?)
-        };
-
-        let ledger: HashMap<&str, &ActivationHandle> =
-            ledger.iter().map(|h| (h.face_id.as_str(), h)).collect();
-
-        if active {
-            // Already-active faces are a no-op, not an error.
-            let todo: Vec<FaceRecord> = faces
-                .into_iter()
-                .filter(|f| !ledger.contains_key(f.face_id.as_str()))
-                .collect();
-            let outcomes = st.activation.activate_many(&todo);
-            let idx = st.index();
-            for (id, outcome) in outcomes {
-                results.push(match outcome {
-                    Ok(h) => match idx.record_activation(&id, &h.registered_path, h.materialized) {
-                        Ok(()) => ToggleResult {
-                            id,
-                            ok: true,
-                            error: None,
-                        },
-                        Err(e) => ToggleResult {
-                            id,
-                            ok: false,
-                            error: Some(e.to_string()),
-                        },
-                    },
-                    Err(e) => ToggleResult {
-                        id,
-                        ok: false,
-                        error: Some(e.to_string()),
-                    },
-                });
-            }
-        } else {
-            let handles: Vec<ActivationHandle> = faces
-                .iter()
-                .filter_map(|f| ledger.get(f.face_id.as_str()).map(|h| (*h).clone()))
-                .collect();
-            let outcomes = st.activation.deactivate_many(&handles);
-            let idx = st.index();
-            for (id, outcome) in outcomes {
-                results.push(match outcome {
-                    Ok(()) => match idx.clear_activation(&id) {
-                        Ok(()) => ToggleResult {
-                            id,
-                            ok: true,
-                            error: None,
-                        },
-                        Err(e) => ToggleResult {
-                            id,
-                            ok: false,
-                            error: Some(e.to_string()),
-                        },
-                    },
-                    Err(e) => ToggleResult {
-                        id,
-                        ok: false,
-                        error: Some(e.to_string()),
-                    },
-                });
-            }
-        }
-        Ok(results)
-    }
+/// Activate or deactivate library faces. Shared by the toggle command and
+/// Google's download-and-activate.
+pub(crate) fn set_active(st: &AppState, ids: &[String], active: bool) -> CmdResult<Vec<Switched>> {
+    Ok(st.switcher.set_active(&st.index, ids, active).map_err(|e| e.to_string())?)
 }
 
 #[tauri::command]
@@ -749,64 +650,6 @@ fn serve_face(st: &AppState, id: &str) -> Response<Vec<u8>> {
 // Startup
 // ---------------------------------------------------------------------------
 
-/// Bring the ledger and the OS back into agreement.
-///
-/// The ledger is intent; the OS is mechanism. After a crash or an external
-/// change they disagree, and the ledger wins: missing registrations are
-/// re-registered, and anything in our cache the OS has but the ledger does
-/// not claim is crash debris and gets removed.
-fn reconcile(st: &AppState) {
-    let handles = match st.index().active_handles() {
-        Ok(h) => h,
-        Err(e) => return tracing::error!(error = %e, "cannot read activation ledger"),
-    };
-    let rec = match st.activation.reconcile(&handles) {
-        Ok(r) => r,
-        Err(e) => return tracing::error!(error = %e, "cannot list active fonts"),
-    };
-
-    for path in &rec.orphaned {
-        let _ = st.activation.activator().unregister(path);
-        let _ = std::fs::remove_file(path);
-    }
-    for handle in &rec.missing {
-        let face = st.index().face(&handle.face_id).ok().flatten();
-        let outcome = face.as_ref().map(|f| st.activation.activate(f));
-        match outcome {
-            Some(Ok(h)) => {
-                let _ =
-                    st.index()
-                        .record_activation(&h.face_id, &h.registered_path, h.materialized);
-            }
-            // The font is gone or unusable; keeping the row would lie.
-            _ => {
-                let _ = st.index().clear_activation(&handle.face_id);
-            }
-        }
-    }
-    if !rec.orphaned.is_empty() || !rec.missing.is_empty() {
-        tracing::info!(
-            orphaned = rec.orphaned.len(),
-            missing = rec.missing.len(),
-            "reconciled"
-        );
-    }
-
-    // Everything in the cache that an active face doesn't need can go.
-    let keep: HashSet<PathBuf> = st
-        .index()
-        .active_handles()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|h| h.materialized)
-        .map(|h| h.registered_path)
-        .collect();
-    let freed = st.activation.prune_cache(&keep);
-    if freed > 0 {
-        tracing::info!(bytes = freed, "pruned font cache");
-    }
-}
-
 fn build_state(app_data: &Path) -> Result<AppState, Box<dyn std::error::Error>> {
     std::fs::create_dir_all(app_data)?;
     let paths = Paths::new(app_data.to_path_buf());
@@ -824,8 +667,7 @@ fn build_state(app_data: &Path) -> Result<AppState, Box<dyn std::error::Error>> 
     Ok(AppState {
         google: google_cmds::GoogleState::new(app_data),
         index: Mutex::new(index),
-        activation: ActivationService::new(platform_activator(), paths.font_cache)?,
-        installed_roots,
+        switcher: Switcher::new(platform_activator(), &paths, installed_roots)?,
         scanning: AtomicBool::new(false),
         scan_lock: Mutex::new(()),
         watch: watch::Watch::new(app_data),
@@ -913,11 +755,13 @@ pub fn run() {
             // Back up before the index is opened, which may migrate it.
             let upgrade = upgrade::prepare(&app_data, &version);
             let state = build_state(&app_data)?;
-            reconcile(&state);
+            state.switcher.reconcile(&state.index);
             app.manage(state);
             app.manage(AppInfoState { upgrade, app_data: app_data.clone(), version: version.clone() });
             upgrade::record(&app_data, &version);
             watch::start(app.handle().clone());
+            outside::start(app.handle().clone());
+            command_line::refresh(app_data);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -936,6 +780,8 @@ pub fn run() {
             face_health,
             set_faces_active,
             conflicts,
+            command_line::command_status,
+            command_line::set_command,
             google_cmds::google_settings,
             google_cmds::save_google_key,
             google_cmds::remove_google_key,

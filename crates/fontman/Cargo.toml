@@ -1,0 +1,19 @@
+[package]
+name = "fontman"
+version.workspace = true
+description = "Find fonts in your Font Manager library and switch them on and off from the command line"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+font-core = { path = "../font-core" }
+clap = { version = "4", features = ["derive", "env"] }
+# The same crate, and so the same folder, that Tauri uses for app data.
+dirs = "6"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

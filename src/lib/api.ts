@@ -356,6 +356,12 @@ export interface TrashReport {
   groups: DuplicateGroup[];
 }
 
+export interface CommandStatus {
+  state: 'ready' | 'available' | 'notOnPath' | 'taken' | 'missing';
+  path: string | null;
+  removable: boolean;
+}
+
 export const api = {
   libraryStatus: () => invoke<LibraryStatus>('library_status'),
   /** Whole library (incremental), or one folder (re-reads every file in it). */
@@ -423,6 +429,11 @@ export const api = {
   exportLibraryData: (fileName: string) => invoke<string | null>('export_library_data', { fileName }),
   /** Adds an exported file's contents, through an open dialog. Null if cancelled. */
   importLibraryData: () => invoke<ImportedData | null>('import_library_data'),
+
+  /** Whether `fontman` works in a terminal. */
+  commandStatus: () => invoke<CommandStatus>('command_status'),
+  /** Set the command up where terminals look, or remove it. */
+  setCommand: (on: boolean) => invoke<CommandStatus>('set_command', { on }),
 
   listUserThemes: () => invoke<UserTheme[]>('list_user_themes'),
   /** Opens a file dialog; resolves to the imported family, or null if cancelled. */

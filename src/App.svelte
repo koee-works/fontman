@@ -827,6 +827,36 @@
     else notify({ tone: 'info', topic: 'activation', text: 'Nothing to undo: those fonts have changed since.' });
   }
 
+  /**
+   * Another program, such as the fontman command, changed the library. Show it,
+   * and give fonts it switched the same Undo as any other change.
+   */
+  async function showOutsideChanges() {
+    const states = () =>
+      new Map(families.flatMap((f) => f.faces.filter((x) => !x.installed).map((x) => [x.id, x.active] as const)));
+    const before = states();
+    try {
+      await refresh();
+    } catch (e) {
+      notify({ tone: 'error', text: String(e) });
+      return;
+    }
+    const now = states();
+    const switched = (to: boolean) => [...now].filter(([id, on]) => on === to && before.get(id) === !to).map(([id]) => id);
+    const on = switched(true);
+    const off = switched(false);
+    // Both at once is rare; each stays undoable with Ctrl/⌘+Z.
+    const undoOff = off.length ? undoable(off, false) : undefined;
+    const undoOn = on.length ? undoable(on, true) : undefined;
+    const parts = [
+      on.length ? `activated ${describeFaces(on)}` : '',
+      off.length ? `deactivated ${describeFaces(off)}` : '',
+    ].filter(Boolean);
+    if (parts.length) {
+      notify({ tone: 'info', topic: 'activation', text: `Another program ${parts.join(' and ')}.`, action: undoOn ?? undoOff });
+    }
+  }
+
   /** "Inter Bold", "Inter (18 styles)", "3 styles of Inter" or "40 styles in 6 families". */
   function describeFaces(ids: string[]): string {
     const wanted = new Set(ids);
@@ -1554,6 +1584,7 @@
       ].filter(Boolean);
       if (scanning === null && adding === null) notify({ tone: 'info', text: `Your folders changed: ${parts.join(', ')}.` });
     });
+    const unlistenEdited = listen('library-edited', showOutsideChanges);
     api.googleSettings().then((g) => (googleKeySaved = g.keySaved)).catch(() => {});
     // Imported themes live in the app's data folder; the chosen ones are
     // already applied from a cache, this reconciles the list.
@@ -1578,6 +1609,7 @@
     return () => {
       unlisten.then((f) => f());
       unlistenChange.then((f) => f());
+      unlistenEdited.then((f) => f());
     };
   });
 </script>

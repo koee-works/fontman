@@ -41,6 +41,10 @@ jobs:
 
       - run: npm ci
 
+      # The fontman command, which the installers put beside the app.
+      - run: bash scripts/build-command.sh
+        shell: bash
+
       # Update signing is optional. Without the signing-key secrets the build
       # still succeeds, just without update files, so installs are by hand.
       # Add TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD
@@ -78,4 +82,4 @@ jobs:
           prerelease: false
           # latest.json, which the in-app updater reads.
           includeUpdaterJson: ${{ steps.signing.outputs.signed == 'true' }}
-          args: --features custom-protocol
+          args: --features custom-protocol --config src-tauri/tauri.release.conf.json
