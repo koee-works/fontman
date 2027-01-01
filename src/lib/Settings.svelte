@@ -446,8 +446,8 @@
                 Use <code>fontman</code> in a terminal to find fonts and switch them on and off. Type
                 <code>fontman help</code> to see how.
               {:else if command.state === 'notOnPath'}
-                <code>fontman</code> is set up, but terminals don't look in its folder. Add the folder
-                of {command.path} to your PATH.
+                <code>fontman</code> is set up, but terminals don't look in its folder. Add
+                {command.path?.replace(/[\\/][^\\/]*$/, '')} to your PATH.
               {:else if command.state === 'taken'}
                 Another program called fontman is already at {command.path}, so it was left alone.
               {:else}

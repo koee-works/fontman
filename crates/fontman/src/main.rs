@@ -234,7 +234,7 @@ fn read_names(file: &PathBuf) -> std::io::Result<Vec<String>> {
 /// UTF-8, or the UTF-16 that Windows PowerShell writes with `>`.
 fn decode(bytes: &[u8]) -> String {
     let utf16 = |from: fn([u8; 2]) -> u16| {
-        let units: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| from([c[0], c[1]])).collect();
+        let units: Vec<u16> = bytes[2..].as_chunks().0.iter().map(|c| from(*c)).collect();
         String::from_utf16_lossy(&units)
     };
     match bytes {
