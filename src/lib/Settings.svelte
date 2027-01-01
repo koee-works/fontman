@@ -1,12 +1,12 @@
 <script lang="ts" module>
-  export type SettingsPage = 'appearance' | 'library' | 'google' | 'tags' | 'about';
+  export type SettingsPage = 'appearance' | 'library' | 'google' | 'tags' | 'ai' | 'about';
 </script>
 
 <script lang="ts">
   import { onMount } from 'svelte';
   import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
   import { updates, RELEASES_URL } from './updates.svelte';
-  import { api, type CommandStatus, type GoogleSettings, type Tag, type WatchStatus } from './api';
+  import { api, type AiToolsAllowed, type CommandStatus, type GoogleSettings, type Tag, type WatchStatus } from './api';
   import TagManager from './TagManager.svelte';
   import { theme, type Appearance, type ThemePreference } from './theme.svelte';
   import { motion, type Motion } from './motion.svelte';
@@ -79,6 +79,73 @@
       commandError = String(e);
     } finally {
       commandBusy = false;
+    }
+  }
+
+  // AI tools: what they may do, and how to connect one.
+  let allowed = $state<AiToolsAllowed | null>(null);
+  let allowedError = $state<string | null>(null);
+  api.aiToolsAllowed().then((a) => (allowed = a)).catch((e) => (allowedError = String(e)));
+  async function allow(change: Partial<AiToolsAllowed>) {
+    if (!allowed) return;
+    const before = allowed;
+    allowedError = null;
+    allowed = { ...before, ...change };
+    try {
+      await api.allowAiTools(allowed);
+    } catch (e) {
+      allowed = before;
+      allowedError = String(e);
+    }
+  }
+  const permissions: { key: keyof AiToolsAllowed; id: string; label: string; help: string }[] = [
+    {
+      key: 'switch',
+      id: 'set-ai-switch',
+      label: 'Switch fonts on and off',
+      help: 'Each change shows in this app with the name of the tool and Undo. Font files are never moved or deleted.',
+    },
+    {
+      key: 'organize',
+      id: 'set-ai-organize',
+      label: 'Tag fonts and add to collections',
+      help: 'Tools can add, and make new tags and collections. They can’t remove or rename any.',
+    },
+    {
+      key: 'paths',
+      id: 'set-ai-paths',
+      label: 'See where font files are',
+      help: 'File locations can include your user name and the names of clients or projects.',
+    },
+  ];
+  const hasCommand = $derived(command?.state === 'ready' || command?.state === 'notOnPath');
+  const program = $derived(
+    command?.state === 'ready' || !command?.path ? 'fontman' : `"${command.path}"`,
+  );
+  const connect = $derived([
+    { id: 'claude', label: 'Claude Code', text: `claude mcp add --scope user fontman -- ${program} mcp` },
+    { id: 'codex', label: 'Codex', text: `codex mcp add fontman -- ${program} mcp` },
+    {
+      id: 'json',
+      label: 'Other tools, in their MCP settings file',
+      // The full path: apps opened from a menu may not search where terminals do.
+      text: JSON.stringify(
+        { mcpServers: { fontman: { command: command?.path ?? 'fontman', args: ['mcp'] } } },
+        null,
+        2,
+      ),
+    },
+  ]);
+  let copied = $state<string | null>(null);
+  let copyError = $state(false);
+  async function copy(id: string, text: string) {
+    copyError = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = id;
+      setTimeout(() => copied === id && (copied = null), 2000);
+    } catch {
+      copyError = true;
     }
   }
 
@@ -181,6 +248,7 @@
     { id: 'library', label: 'Library', icon: 'library' },
     { id: 'google', label: 'Google Fonts', icon: 'globe' },
     { id: 'tags', label: 'Tags', icon: 'tags' },
+    { id: 'ai', label: 'AI tools', icon: 'assistant' },
     { id: 'about', label: 'About', icon: 'info' },
   ];
   let query = $state('');
@@ -204,6 +272,10 @@
     { page: 'about', id: 'set-auto-update', title: 'Check for updates at startup', words: 'automatic update' },
     { page: 'library', id: 'set-move', title: 'Export and import', words: 'tags collections pairings library data file backup restore move computer' },
     { page: 'library', id: 'set-command', title: 'Command line', words: 'fontman terminal shell script cli ai tool' },
+    { page: 'ai', id: 'set-ai-connect', title: 'Connect an AI tool', words: 'mcp server claude code codex assistant agent setup' },
+    { page: 'ai', id: 'set-ai-switch', title: 'Let AI tools switch fonts', words: 'allow permission activate assistant mcp' },
+    { page: 'ai', id: 'set-ai-organize', title: 'Let AI tools tag and collect fonts', words: 'allow permission tags collections organize assistant mcp' },
+    { page: 'ai', id: 'set-ai-paths', title: 'Let AI tools see file locations', words: 'allow permission paths privacy assistant mcp' },
     { page: 'about', id: 'set-backups', title: 'Your data and backups', words: 'backup restore settings library folder data' },
     { page: 'about', id: 'set-credits', title: 'Theme credits and licences', words: 'mit licence license' },
     { page: 'about', id: 'set-icons', title: 'Icons', words: 'lucide feather isc licence license credits' },
@@ -466,6 +538,86 @@
       {#if commandError}
         <Callout tone="error" variant="box">{commandError}</Callout>
       {/if}
+    {:else if page === 'ai'}
+      <p>
+        Connect an assistant such as Claude Code or Codex, and it can find fonts in your library and
+        check which ones a project needs. What it looks up, such as font, tag and collection names,
+        goes to the AI service you use with it.
+      </p>
+
+      <h3 class="group">What connected tools can do</h3>
+      <div class="setting">
+        <div class="text">
+          <p class="label">Look through your library</p>
+          <p class="help">Search, read details, list tags and collections, and check lists of names.</p>
+        </div>
+        <span class="help">Always on</span>
+      </div>
+      {#each permissions as p (p.key)}
+        <div class="setting" id={p.id} class:flash={flash === p.id}>
+          <div class="text">
+            <p class="label">{p.label}</p>
+            <p class="help">{p.help}</p>
+          </div>
+          {#if allowed}
+            <Segmented
+              label={p.label}
+              items={[
+                { value: 'on', label: 'On' },
+                { value: 'off', label: 'Off' },
+              ]}
+              value={allowed[p.key] ? 'on' : 'off'}
+              onValueChange={(v) => allow({ [p.key]: v === 'on' })}
+            />
+          {/if}
+        </div>
+      {/each}
+      {#if allowedError}
+        <Callout tone="error" variant="box">{allowedError}</Callout>
+      {/if}
+      <p class="help note">
+        These apply to connected tools. An assistant that you let run commands in a terminal can use
+        the <code>fontman</code> command like you can.
+      </p>
+
+      <div id="set-ai-connect" class:flash={flash === 'set-ai-connect'}>
+        <h3 class="group">Connect a tool</h3>
+        {#if hasCommand}
+          <p class="help">Run the line for your tool in a terminal, then start the tool again.</p>
+          {#each connect as c (c.id)}
+            <div class="snippet">
+              <div class="snippet-head">
+                <span class="label">{c.label}</span>
+                <Button size="sm" icon="copy" onclick={() => copy(c.id, c.text)}>
+                  {copied === c.id ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+              <pre>{c.text}</pre>
+            </div>
+          {/each}
+          {#if copyError}
+            <Callout tone="error" variant="box">Couldn't copy to the clipboard. Select the text and copy it instead.</Callout>
+          {/if}
+        {:else if command?.state === 'available'}
+          <p class="help">AI tools connect through the <code>fontman</code> command. Add it first.</p>
+          <div class="pair after">
+            <Button size="sm" disabled={commandBusy} onclick={() => setCommand(true)}>Add command</Button>
+          </div>
+        {:else if command?.state === 'taken'}
+          <p class="help">
+            AI tools connect through the <code>fontman</code> command, but another program with that
+            name is already at {command.path}.
+          </p>
+        {:else if command}
+          <p class="help">
+            AI tools connect through the <code>fontman</code> command, which this copy of the app came
+            without. Install a release from GitHub to get it.
+          </p>
+        {/if}
+        {#if commandError}
+          <Callout tone="error" variant="box">{commandError}</Callout>
+        {/if}
+      </div>
     {:else if page === 'google'}
       <p>
         Browse and download the Google Fonts library from inside the app. Google asks for a
@@ -845,6 +997,33 @@
   }
   .note {
     margin: var(--s-3) 0 0;
+  }
+  .group {
+    font-size: var(--text-3);
+    margin: var(--s-6) 0 var(--s-2);
+  }
+  .after {
+    margin-top: var(--s-3);
+  }
+  .snippet {
+    margin-top: var(--s-4);
+  }
+  .snippet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--s-2);
+  }
+  pre {
+    margin: 0;
+    padding: var(--s-3) var(--s-4);
+    border-radius: var(--r-2);
+    background: var(--hover);
+    font-family: var(--mono);
+    font-size: 0.95em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
   }
   .intro {
     margin: 0 0 var(--s-4);

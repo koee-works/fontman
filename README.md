@@ -153,6 +153,22 @@ fontman match fonts.txt
 Linux packages include it. On Windows, macOS or the AppImage, choose **Add command**
 in **Settings → Library**. Type `fontman help` for the rest.
 
+### AI tools
+
+Assistants such as Claude Code and Codex can use your library too: find fonts, check
+which ones a project needs, and, if you allow it, switch them on. **Settings → AI
+tools** has the line that connects each one:
+
+```sh
+claude mcp add --scope user fontman -- fontman mcp
+codex mcp add fontman -- fontman mcp
+```
+
+Connected tools can only look until you allow more there. Changes they make show in
+the app with the tool's name and **Undo**. They can't delete anything. What a tool
+looks up, such as font and tag names, goes to the AI service you use with it; file
+locations stay out unless you allow them.
+
 ## Make it yours
 
 Open **Settings** with Ctrl+, (⌘+, on a Mac), or the gear in the status bar. You can

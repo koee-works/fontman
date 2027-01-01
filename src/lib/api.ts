@@ -362,6 +362,21 @@ export interface CommandStatus {
   removable: boolean;
 }
 
+/** What AI tools connected through `fontman mcp` may do beyond looking. */
+export interface AiToolsAllowed {
+  switch: boolean;
+  organize: boolean;
+  paths: boolean;
+}
+
+/** Something an AI tool changed, and the tool's name. */
+export type AiToolChange = { id: string; by: string } & (
+  | { kind: 'switch'; ids: string[]; on: boolean }
+  /** Families by grouping key. */
+  | { kind: 'tag'; name: string; families: string[]; created: boolean }
+  | { kind: 'collection'; name: string; ids: string[]; created: boolean }
+);
+
 export const api = {
   libraryStatus: () => invoke<LibraryStatus>('library_status'),
   /** Whole library (incremental), or one folder (re-reads every file in it). */
@@ -434,6 +449,11 @@ export const api = {
   commandStatus: () => invoke<CommandStatus>('command_status'),
   /** Set the command up where terminals look, or remove it. */
   setCommand: (on: boolean) => invoke<CommandStatus>('set_command', { on }),
+
+  aiToolsAllowed: () => invoke<AiToolsAllowed>('ai_tools_allowed'),
+  allowAiTools: (allowed: AiToolsAllowed) => invoke<void>('allow_ai_tools', { allowed }),
+  /** What AI tools changed lately, oldest first. */
+  aiToolChanges: () => invoke<AiToolChange[]>('ai_tool_changes'),
 
   listUserThemes: () => invoke<UserTheme[]>('list_user_themes'),
   /** Opens a file dialog; resolves to the imported family, or null if cancelled. */

@@ -10,6 +10,7 @@
 //! address face N of a collection.
 
 pub mod activate;
+pub mod assistants;
 pub mod db;
 pub mod family;
 pub mod features;

@@ -6,6 +6,7 @@
   import { listen } from '@tauri-apps/api/event';
   import {
     api,
+    type AiToolChange,
     type Collection,
     type ConflictReport,
     type Tag,
@@ -803,13 +804,15 @@
   interface Change {
     ids: string[];
     active: boolean;
+    /** For changes other than switching: takes the change back. */
+    revert?: () => Promise<void>;
   }
   const UNDO_LIMIT = 50;
   let changes = $state.raw<Change[]>([]);
 
   /** Remember a change, and the button that takes it back. */
-  function undoable(ids: string[], active: boolean): NoticeAction {
-    const change = { ids, active };
+  function undoable(ids: string[], active: boolean, revert?: Change['revert']): NoticeAction {
+    const change: Change = { ids, active, revert };
     changes = [...changes, change].slice(-UNDO_LIMIT);
     return { label: 'Undo', shortcut: `Undo (${keys('Z')})`, run: () => undo(change) };
   }
@@ -817,6 +820,7 @@
   async function undo(change = changes[changes.length - 1]) {
     if (!change || busy) return;
     changes = changes.filter((c) => c !== change);
+    if (change.revert) return change.revert();
     // Only what's still as the change left it: styles since switched by hand,
     // or gone from the library, are left alone.
     const ids = new Set(change.ids);
@@ -841,6 +845,10 @@
       notify({ tone: 'error', text: String(e) });
       return;
     }
+    const byTools = await api.aiToolChanges().catch((): AiToolChange[] => []);
+    for (const c of byTools) if (!seenToolChanges.has(c.id)) showOrganized(c);
+    seenToolChanges = new Set(byTools.map((c) => c.id));
+
     const now = states();
     const switched = (to: boolean) => [...now].filter(([id, on]) => on === to && before.get(id) === !to).map(([id]) => id);
     const on = switched(true);
@@ -857,7 +865,68 @@
       off.length ? `deactivated ${describeFaces(off)}` : '',
     ].filter(Boolean);
     if (parts.length) {
-      notify({ tone: 'info', topic: 'activation', text: `Another program ${parts.join(' and ')}.`, action });
+      // Named only when one tool accounts for all of it.
+      const tools = new Set(
+        [...on.map((id) => [id, true] as const), ...off.map((id) => [id, false] as const)].map(
+          ([id, to]) => [...byTools].reverse().find((c) => c.kind === 'switch' && c.on === to && c.ids.includes(id))?.by,
+        ),
+      );
+      const who = (tools.size === 1 && [...tools][0]) || 'Another program';
+      notify({ tone: 'info', topic: 'activation', text: `${who} ${parts.join(' and ')}.`, action });
+    }
+  }
+
+  // Tags and collections an AI tool added to. What came before this session
+  // isn't news.
+  let seenToolChanges = new Set<string>();
+  api.aiToolChanges().then((all) => (seenToolChanges = new Set(all.map((c) => c.id)))).catch(() => {});
+
+  /** Say what an AI tool tagged or collected, with Undo. */
+  function showOrganized(c: AiToolChange) {
+    if (c.kind === 'switch') return;
+    const gone = () => notify({ tone: 'info', text: `Nothing to undo: ${c.name} has changed since.` });
+    const attempt = (run: () => Promise<void>) => async () => {
+      try {
+        await run();
+      } catch (e) {
+        notify({ tone: 'error', text: String(e) });
+      }
+    };
+    if (c.kind === 'tag') {
+      const n = c.families.length;
+      const one = n === 1 ? families.find((f) => f.name.toLowerCase() === c.families[0]!.toLowerCase())?.name : undefined;
+      const undoTag = attempt(async () => {
+        const t = tags.find((x) => x.name === c.name);
+        if (!t) return gone();
+        const left = await api.setTagFamilies(t.id, c.families, false);
+        // A tag made for this goes too, unless it's been used since.
+        const drop = c.created && !left.families.length;
+        if (drop) await api.deleteTag(t.id);
+        if (drop && tagId === t.id) filter = 'all';
+        await refresh();
+        notify({ tone: 'info', text: `Removed the tag ${c.name} again.` });
+      });
+      notify({
+        tone: 'info',
+        text: `${c.by} added the ${c.created ? 'new ' : ''}tag ${c.name} to ${one ?? count(n, 'family', 'families')}.`,
+        action: undoable([], false, undoTag),
+      });
+    } else {
+      const undoAdd = attempt(async () => {
+        const col = collections.find((x) => x.name === c.name);
+        if (!col) return gone();
+        const left = await api.setCollectionMembers(col.id, c.ids, false);
+        const drop = c.created && !left.faceIds.length;
+        if (drop) await api.deleteCollection(col.id);
+        if (drop && collectionId === col.id) filter = 'all';
+        await refresh();
+        notify({ tone: 'info', text: `Took them out of ${c.name} again.` });
+      });
+      notify({
+        tone: 'info',
+        text: `${c.by} added ${describeFaces(c.ids)} to the ${c.created ? 'new ' : ''}collection ${c.name}.`,
+        action: undoable([], false, undoAdd),
+      });
     }
   }
 
@@ -1429,7 +1498,7 @@
         }
       },
     });
-    add(changes.length > 0 && { id: 'edit.undo', group: 'Library', title: 'Undo the last activation change', keywords: 'activate deactivate revert', shortcut: keys('Z'), run: () => undo() });
+    add(changes.length > 0 && { id: 'edit.undo', group: 'Library', title: 'Undo the last change', keywords: 'activation activate deactivate revert', shortcut: keys('Z'), run: () => undo() });
     // Selection
     add(view === 'library' && { id: 'select.all', group: 'Selection', title: 'Select everything shown', shortcut: keys('A'), run: selectShown });
     if (selection.faces.length) {

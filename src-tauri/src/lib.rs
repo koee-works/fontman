@@ -6,6 +6,7 @@
 //! through [`blocking`], and the preview protocol does the same, so a 20 MB
 //! CJK extraction never stalls the UI or another request.
 
+mod assistants;
 mod command_line;
 mod google_cmds;
 mod library_cmds;
@@ -780,6 +781,9 @@ pub fn run() {
             face_health,
             set_faces_active,
             conflicts,
+            assistants::ai_tools_allowed,
+            assistants::allow_ai_tools,
+            assistants::ai_tool_changes,
             command_line::command_status,
             command_line::set_command,
             google_cmds::google_settings,

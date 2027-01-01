@@ -4,6 +4,7 @@
 //! It works on the same library as the app, whether or not the app is open.
 
 mod library;
+mod mcp;
 mod show;
 
 use clap::builder::PossibleValuesParser;
@@ -63,6 +64,12 @@ enum Command {
     Collections,
     /// List your tags
     Tags,
+    /// Connect an AI tool to your library (it starts this itself)
+    #[command(long_about = "Connect an AI tool to your library over MCP.\n\n\
+        The AI tool starts this itself and talks to it over standard input and output; it \
+        opens no network port. Font Manager's Settings, under AI tools, has the line to add \
+        to each tool, and decides what tools may change.")]
+    Mcp,
 }
 
 fn category() -> PossibleValuesParser {
@@ -154,6 +161,10 @@ fn run(cli: Cli) -> library::Result<(String, bool)> {
         Some(d) => d,
         None => library::default_data_dir()?,
     };
+    if matches!(cli.command, Command::Mcp) {
+        mcp::serve(dir)?;
+        return Ok((String::new(), true));
+    }
     let mut lib = Library::open(&dir, cli.paths)?;
     let json = cli.json;
     Ok(match cli.command {
@@ -195,6 +206,7 @@ fn run(cli: Cli) -> library::Result<(String, bool)> {
             }
         }
         Command::Collections => (render(json, &lib.collections()?, |g| show::groups(g, "style", "collections")), true),
+        Command::Mcp => unreachable!("served above"),
         Command::Tags => (render(json, &lib.tags()?, |g| show::groups(g, "family", "tags")), true),
     })
 }

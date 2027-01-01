@@ -609,6 +609,31 @@ npm run tauri build -- --config src-tauri/tauri.release.conf.json
 To try it without the app, `cargo run -p fontman --example make_library -- <data folder>
 <font folder>` makes a library, and `FONTMAN_DATA_DIR` points the command at it.
 
+### AI tools
+
+`fontman mcp` is an MCP server over standard input and output, built on the official
+Rust SDK (`rmcp`). The AI tool starts it and it opens no port (`crates/fontman/src/mcp.rs`).
+
+| Tools | Allowed |
+|---|---|
+| `search_fonts`, `show_font`, `match_fonts`, `list_collections`, `list_tags` | Always |
+| `switch_fonts` | Settings → AI tools → Switch fonts on and off |
+| `tag_fonts`, `add_to_collection` | Settings → AI tools → Tag fonts and add to collections |
+
+- **Permissions** are in `ai-tools.json` in the data folder, read on every request, so
+  a change applies at once. A missing or damaged file allows nothing. Tools that aren't
+  allowed are still listed, and answer with the setting to turn on.
+- **They cover the server only.** An assistant allowed to run shell commands can use
+  `fontman on` as you can; that's for the assistant's own permissions.
+- **Who did it:** the server notes each change in `ai-tool-changes.json` just before
+  making it, with the name the tool gives itself. The app reads that when it notices an
+  outside change, to name the tool and to undo tags and collections
+  (`font_core::assistants`, `showOutsideChanges` in `App.svelte`).
+- **Never offered:** deleting, renaming, taking out of a collection, folders, and the
+  Google key.
+- **Standard output** belongs to the protocol. Anything else printed there breaks the
+  connection; `tests/mcp.rs` would fail on it.
+
 ### Updating
 
 Installed copies update in place, and keep everything: watched folders,

@@ -1,13 +1,14 @@
 //! The library as the command sees it: what it finds and what it changes,
 //! as plain data. Printing is `main`'s business.
 
+use font_core::assistants::{self, What};
 use font_core::activate::{platform_activator, FontActivator};
 use font_core::db::{Index, OpenError};
 use font_core::matching::{self, Match, MatchedBy};
 use font_core::switch::{SwitchError, Switcher};
 use font_core::{family, scan, FaceRecord, Paths};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -28,6 +29,8 @@ pub enum Error {
     NoDataDir,
     #[error("There's no {kind} called “{name}”.{}", listed(.have))]
     Unknown { kind: &'static str, name: String, have: Vec<String> },
+    #[error("{0}")]
+    Name(#[from] font_core::db::NameError),
 }
 
 fn listed(names: &[String]) -> String {
@@ -158,6 +161,21 @@ pub struct MatchReport {
     pub missing: Vec<Unresolved>,
 }
 
+/// Fonts put under a tag or in a collection.
+#[derive(Debug, Serialize)]
+pub struct Organized {
+    /// The tag's or collection's name, as the library has it.
+    pub name: String,
+    /// It didn't exist, so it was made.
+    pub created: bool,
+    /// Families tagged, or styles added to the collection.
+    pub added: Vec<String>,
+    /// How many were there already.
+    pub already: usize,
+    pub choose: Vec<Unresolved>,
+    pub missing: Vec<Unresolved>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Group {
     pub name: String,
@@ -188,6 +206,9 @@ pub struct Library {
     /// Family grouping key to its tags.
     tags: HashMap<String, Vec<String>>,
     show_paths: bool,
+    data_dir: PathBuf,
+    /// The AI tool making changes, if it's one.
+    by: Option<String>,
 }
 
 impl Library {
@@ -208,7 +229,21 @@ impl Library {
             switcher,
             tags,
             show_paths,
+            data_dir: data_dir.to_path_buf(),
+            by: None,
         })
+    }
+
+    /// Put this AI tool's name to any changes, for the app to show.
+    pub fn on_behalf_of(mut self, tool: String) -> Self {
+        self.by = Some(tool);
+        self
+    }
+
+    fn note(&self, what: What) {
+        if let Some(by) = &self.by {
+            assistants::note(&self.data_dir, by, what);
+        }
     }
 
     fn index(&self) -> std::sync::MutexGuard<'_, Index> {
@@ -463,6 +498,7 @@ impl Library {
         }
 
         let ids: Vec<String> = todo.iter().map(|s| s.id.clone()).collect();
+        self.note(What::Switch { ids: ids.clone(), on });
         let mut errors: HashMap<String, String> = self
             .switcher
             .set_active(&self.index, &ids, on)?
@@ -482,6 +518,70 @@ impl Library {
             }
         }
         Ok(out)
+    }
+
+    /// Tag the families these names belong to, making the tag if it's new.
+    pub fn tag(&mut self, tag: &str, names: &[String]) -> Result<Organized> {
+        let report = self.check(names);
+        let existing = self.index().tags()?.into_iter().find(|t| same(&t.name, tag));
+        // Key to display name; several styles may share a family.
+        let wanted: BTreeMap<String, String> = report
+            .on
+            .iter()
+            .chain(&report.off)
+            .flat_map(|m| &m.styles)
+            .map(|s| (family::group_key(&s.family), s.family.clone()))
+            .collect();
+        let have = |key: &String| existing.as_ref().is_some_and(|t| t.families.contains(key));
+        let (there, new): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|(key, _)| have(key));
+        let (keys, added): (Vec<String>, Vec<String>) = new.into_iter().unzip();
+        // Nothing to tag leaves no empty tag behind.
+        let created = existing.is_none() && !keys.is_empty();
+        let name = existing.as_ref().map_or_else(|| tag.trim().to_string(), |t| t.name.clone());
+        if !keys.is_empty() {
+            self.note(What::Tag { name: name.clone(), families: keys.clone(), created });
+            let mut index = self.index();
+            match &existing {
+                Some(t) => {
+                    index.set_tag_families(t.id, &keys, true)?;
+                }
+                None => {
+                    index.create_tag(&name, &keys)??;
+                }
+            }
+        }
+        Ok(Organized { name, created, added, already: there.len(), choose: report.choose, missing: report.missing })
+    }
+
+    /// Add the styles these names mean to a collection, making it if it's new.
+    pub fn collect(&mut self, collection: &str, names: &[String]) -> Result<Organized> {
+        let report = self.check(names);
+        let existing = self.index().collections()?.into_iter().find(|c| same(&c.name, collection));
+        let wanted: BTreeMap<String, String> = report
+            .on
+            .iter()
+            .chain(&report.off)
+            .flat_map(|m| &m.styles)
+            .map(|s| (s.id.clone(), format!("{} {}", s.family, s.style)))
+            .collect();
+        let have = |id: &String| existing.as_ref().is_some_and(|c| c.face_ids.contains(id));
+        let (there, new): (Vec<_>, Vec<_>) = wanted.into_iter().partition(|(id, _)| have(id));
+        let (ids, added): (Vec<String>, Vec<String>) = new.into_iter().unzip();
+        let created = existing.is_none() && !ids.is_empty();
+        let name = existing.as_ref().map_or_else(|| collection.trim().to_string(), |c| c.name.clone());
+        if !ids.is_empty() {
+            self.note(What::Collection { name: name.clone(), ids: ids.clone(), created });
+            let mut index = self.index();
+            match &existing {
+                Some(c) => {
+                    index.set_collection_members(c.id, &ids, true)?;
+                }
+                None => {
+                    index.create_collection(&name, &ids)??;
+                }
+            }
+        }
+        Ok(Organized { name, created, added, already: there.len(), choose: report.choose, missing: report.missing })
     }
 }
 

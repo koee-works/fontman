@@ -16,6 +16,7 @@
   import PanelBottomClose from '@lucide/svelte/icons/panel-bottom-close';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+  import Bot from '@lucide/svelte/icons/bot';
   import Bookmark from '@lucide/svelte/icons/bookmark';
   import BookmarkPlus from '@lucide/svelte/icons/bookmark-plus';
   import Check from '@lucide/svelte/icons/check';
@@ -118,6 +119,7 @@
     features: { c: Ligature },
     // Messages
     info: { c: Info },
+    assistant: { c: Bot },
     warning: { c: TriangleAlert },
     error: { c: CircleX },
     // Activation: an empty circle (off), half filled (some styles on), ticked
