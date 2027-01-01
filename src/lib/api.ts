@@ -430,6 +430,13 @@ export const api = {
   /** Adds an exported file's contents, through an open dialog. Null if cancelled. */
   importLibraryData: () => invoke<ImportedData | null>('import_library_data'),
 
+  /** Saves a PNG (base64) through a save dialog. Null if cancelled. */
+  savePicture: (fileName: string, png: string) => invoke<string | null>('save_picture', { fileName, png }),
+  copyPicture: (png: string) => invoke<void>('copy_picture', { png }),
+  copyText: (text: string) => invoke<void>('copy_text', { text }),
+  /** Which of these families Google Fonts lists. Needs no key or network. */
+  onGoogleFonts: (families: string[]) => invoke<string[]>('on_google_fonts', { families }),
+
   /** Whether `fontman` works in a terminal. */
   commandStatus: () => invoke<CommandStatus>('command_status'),
   /** Set the command up where terminals look, or remove it. */

@@ -221,6 +221,14 @@ project, say. Collections are listed in the sidebar.
   family. The family's on/off toggle then acts on those styles alone.
 - **Switching on and off.** **Activate all** and **Deactivate all** switch every
   style in the collection.
+- **Sharing.** **Share…** draws the collection as a picture, each font's name
+  set in the font itself, and writes it as a list. The picture comes in three
+  shapes and six backgrounds, to copy or save as a PNG; fonts that don't fit
+  are counted ("and 4 more"). The list names every font and its styles, with a
+  link for families Google Fonts has. Font files are never included. Variable
+  fonts show their default instance; a font that can't spell its own name shows
+  its characters, labelled with the name; one that won't load is left out, and
+  the dialog says so.
 - **What survives.** Deleting a collection never deletes or deactivates its
   fonts. A style whose file goes missing, on a drive that's unplugged, for
   example, drops out of the list and comes back when the file does.
@@ -659,7 +667,7 @@ Everything below was run, not just written. Linux is where it ran.
 
 | Area | Status |
 |---|---|
-| Tests | 85 pass, including 4 against every installed font and 2 against a mock Google Fonts server. Clippy clean. `npm run test:viewer` checks the pairing model and CSS/JSON export; `npm run test:features` the feature catalogue; `npm run test:query` search syntax, filters with counts and sorting |
+| Tests | 85 pass, including 4 against every installed font and 2 against a mock Google Fonts server. Clippy clean. `npm run test:viewer` checks the pairing model and CSS/JSON export; `npm run test:features` the feature catalogue; `npm run test:share` the shared picture's layout and list; `npm run test:query` search syntax, filters with counts and sorting |
 | TTC extraction | All 83 faces from 15 real collections (incl. 20 MB Noto CJK, CFF) pass fontTools with strict checksums and match the source face's glyphs, cmap and names |
 | Frontend | `svelte-check`: 0 errors, 0 warnings. 31 KB gzipped |
 | Large libraries | Measured in the running app against 10,000+ fonts; see below |

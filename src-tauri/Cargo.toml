@@ -15,9 +15,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 font-core = { path = "../crates/font-core" }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# Copying a collection's picture, sent from the webview as base64.
+tauri-plugin-clipboard-manager = "2"
+base64 = "0.22"
 # In-app updates, signed, from GitHub releases; and restarting into them.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"

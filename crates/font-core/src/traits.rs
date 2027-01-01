@@ -74,6 +74,11 @@ fn by_google(family: &str) -> Option<&'static str> {
     list.get(family.to_lowercase().as_str()).copied()
 }
 
+/// Whether Google Fonts lists a family of this name.
+pub fn on_google(family: &str) -> bool {
+    by_google(family).is_some()
+}
+
 fn by_name(family: &str) -> Option<&'static str> {
     let lower = family.to_lowercase();
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).collect();
@@ -263,6 +268,7 @@ mod tests {
         assert_eq!(by_google("playfair display"), Some(SERIF));
         assert_eq!(by_google("Pacifico"), Some(HANDWRITING));
         assert_eq!(by_google("Helvetica Neue"), None);
+        assert!(on_google("Anek Tamil") && !on_google("Helvetica Neue"));
     }
 
     #[test]

@@ -727,6 +727,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .register_asynchronous_uri_scheme_protocol("font", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             // font://localhost/<id> on macOS/Linux, http://font.localhost/<id> on
@@ -799,6 +800,10 @@ pub fn run() {
             library_cmds::save_pairing,
             library_cmds::delete_pairing,
             library_cmds::save_text_file,
+            library_cmds::save_picture,
+            library_cmds::copy_picture,
+            library_cmds::copy_text,
+            library_cmds::on_google_fonts,
             library_cmds::add_dropped,
             library_cmds::export_library_data,
             library_cmds::import_library_data,

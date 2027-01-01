@@ -41,6 +41,7 @@
   import ConfirmDialog from './lib/ui/ConfirmDialog.svelte';
   import PromptDialog from './lib/ui/PromptDialog.svelte';
   import CollectionMenu from './lib/ui/CollectionMenu.svelte';
+  import ShareCollection from './lib/ShareCollection.svelte';
   import DropZone from './lib/DropZone.svelte';
   import { addedText, describePaths, problemText } from './lib/dropped';
   import Duplicates from './lib/Duplicates.svelte';
@@ -1078,6 +1079,14 @@
     }
   }
 
+  /** The collection being shared as a picture or a list. */
+  let sharing = $state.raw<Collection | null>(null);
+  let shareOpen = $state(false);
+  function shareCollection(c: Collection) {
+    sharing = c;
+    shareOpen = true;
+  }
+
   /** Library faces in a collection, or any set of styles, that a switch would change. */
   function switchable(c: { faceIds: string[] }, active: boolean): string[] {
     const members = new Set(c.faceIds);
@@ -1092,6 +1101,7 @@
     return [
       { label: on ? `Activate ${on} ${on === 1 ? 'style' : 'styles'}` : 'All active', icon: 'active' as IconName, disabled: busy || !on, onSelect: () => setActive(switchable(c, true), true) },
       { label: off ? `Deactivate ${off} ${off === 1 ? 'style' : 'styles'}` : 'None active', icon: 'deactivate' as IconName, disabled: busy || !off, onSelect: () => setActive(switchable(c, false), false) },
+      { label: 'Share…', icon: 'export' as IconName, disabled: !c.faceIds.length, onSelect: () => shareCollection(c) },
       { label: 'Rename…', icon: 'edit' as IconName, onSelect: () => renameCollection(c) },
       {
         label: 'Delete collection',
@@ -1451,6 +1461,8 @@
     // Collections and tags
     add({ id: 'collection.new', group: 'Collections', title: 'New collection…', run: () => newCollection() });
     for (const col of collections) add({ id: `collection.go.${col.id}`, group: 'Collections', title: `Go to ${col.name}`, run: () => showCollection(col) });
+    for (const col of collections)
+      if (col.faceIds.length) add({ id: `collection.share.${col.id}`, group: 'Collections', title: `Share ${col.name}…`, keywords: 'picture image list export copy', run: () => shareCollection(col) });
     add({ id: 'tag.new', group: 'Tags', title: 'New tag…', run: newTag });
     for (const t of tags) add({ id: `tag.go.${t.id}`, group: 'Tags', title: `Go to ${t.name}`, run: () => showTag(t) });
     // Appearance
@@ -1947,6 +1959,9 @@
             {c.faceIds.length.toLocaleString()} {c.faceIds.length === 1 ? 'style' : 'styles'}
           </span>
           <span class="spacer"></span>
+          {#if c.faceIds.length}
+            <Button size="sm" variant="ghost" icon="export" onclick={() => shareCollection(c)}>Share…</Button>
+          {/if}
           {#if off.length}
             <Button size="sm" variant="outline" disabled={busy} onclick={() => setActive(off, false)}>
               Deactivate all
@@ -1957,7 +1972,7 @@
               Activate all
             </Button>
           {/if}
-          <Menu label="Actions for {c.name}" items={collectionMenu(c).slice(2)} />
+          <Menu label="Actions for {c.name}" items={collectionMenu(c).slice(3)} />
         </div>
       {/if}
 
@@ -2391,6 +2406,10 @@
 >
   Only the collection goes. Its fonts stay in your library, and any that are active stay active.
 </ConfirmDialog>
+
+{#if sharing}
+  <ShareCollection bind:open={shareOpen} name={sharing.name} faceIds={sharing.faceIds} {families} />
+{/if}
 
 <SettingsWindow bind:open={settingsOpen}>
   <Settings

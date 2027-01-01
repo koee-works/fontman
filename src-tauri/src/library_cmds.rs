@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use tauri::AppHandle;
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 fn named<T>(r: Result<T, NameError>) -> CmdResult<T> {
@@ -444,6 +445,80 @@ pub async fn save_text_file(
     .await
 }
 
+// -- sharing a collection ---------------------------------------------------------
+
+/// Largest picture the webview may hand over, decoded.
+const MAX_PICTURE: usize = 32 * 1024 * 1024;
+
+/// A PNG the webview drew, from base64.
+fn picture(png: &str) -> Result<Vec<u8>, String> {
+    use base64::Engine;
+    if png.len() / 4 * 3 > MAX_PICTURE {
+        return Err("That picture is too large.".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(png)
+        .map_err(|_| "That picture couldn't be read.".to_string())?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("That picture isn't a PNG.".into());
+    }
+    Ok(bytes)
+}
+
+/// Ask where to save, then write the picture there. Returns the path, or None
+/// if the user cancelled.
+#[tauri::command]
+pub async fn save_picture(app: AppHandle, file_name: String, png: String) -> CmdResult<Option<String>> {
+    let dialog = app.clone();
+    blocking(app, move |_| {
+        let bytes = picture(&png)?;
+        let picked = dialog
+            .dialog()
+            .file()
+            .set_title("Save picture")
+            .set_file_name(&file_name)
+            .add_filter("PNG picture", &["png"])
+            .blocking_save_file();
+        let Some(picked) = picked else { return Ok(None) };
+        let mut path = picked.into_path().map_err(|e| e.to_string())?;
+        if path.extension().is_none() {
+            path.set_extension("png");
+        }
+        std::fs::write(&path, bytes).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+/// Put the picture on the clipboard.
+#[tauri::command]
+pub async fn copy_picture(app: AppHandle, png: String) -> CmdResult<()> {
+    let handle = app.clone();
+    blocking(app, move |_| {
+        let image = tauri::image::Image::from_bytes(&picture(&png)?).map_err(|e| e.to_string())?;
+        handle
+            .clipboard()
+            .write_image(&image)
+            .map_err(|e| format!("Couldn't copy the picture: {e}. Save it as a file instead.").into())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn copy_text(app: AppHandle, text: String) -> CmdResult<()> {
+    let handle = app.clone();
+    blocking(app, move |_| {
+        handle.clipboard().write_text(text).map_err(|e| format!("Couldn't copy the list: {e}").into())
+    })
+    .await
+}
+
+/// Which of these families Google Fonts lists, from the list built in.
+#[tauri::command]
+pub fn on_google_fonts(families: Vec<String>) -> Vec<String> {
+    families.into_iter().filter(|f| font_core::traits::on_google(f)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +529,13 @@ mod tests {
         assert!(refuse(false, true, 3).is_some());
         assert!(refuse(false, false, 1).is_some());
         assert_eq!(refuse(false, false, 2), None);
+    }
+
+    #[test]
+    fn only_png_pictures_are_accepted() {
+        assert!(picture("iVBORw0KGgo=").is_ok());
+        assert!(picture("PHN2Zz4=").is_err());
+        assert!(picture("not base64!").is_err());
     }
 
     #[test]
